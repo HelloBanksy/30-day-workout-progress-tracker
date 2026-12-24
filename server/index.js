@@ -34,6 +34,11 @@ db.exec(`
   );
 `)
 
+// Databases created before goals existed need the column added.
+if (!db.prepare('PRAGMA table_info(participants)').all().some((c) => c.name === 'goal')) {
+  db.exec("ALTER TABLE participants ADD COLUMN goal TEXT NOT NULL DEFAULT ''")
+}
+
 function todayISO() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -46,7 +51,7 @@ initMeta.run('startDate', todayISO())
 
 function readChallenge() {
   const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]))
-  const participants = db.prepare('SELECT id, name, color FROM participants ORDER BY position').all()
+  const participants = db.prepare('SELECT id, name, goal, color FROM participants ORDER BY position').all()
   const done = Object.fromEntries(participants.map((p) => [p.id, []]))
   for (const row of db.prepare('SELECT participant_id, day FROM checks ORDER BY day').all()) {
     done[row.participant_id]?.push(row.day)
@@ -114,10 +119,18 @@ app.post('/api/participants', (req, res) => {
 })
 
 app.patch('/api/participants/:id', (req, res) => {
-  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
-  if (!name || name.length > 40) return res.status(400).json({ error: 'Name must be 1–40 characters' })
-  const { changes } = db.prepare('UPDATE participants SET name = ? WHERE id = ?').run(name, req.params.id)
-  if (!changes) return res.status(404).json({ error: 'Participant not found' })
+  const { name, goal } = req.body ?? {}
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 40)) {
+    return res.status(400).json({ error: 'Name must be 1–40 characters' })
+  }
+  if (goal !== undefined && (typeof goal !== 'string' || goal.trim().length > 80)) {
+    return res.status(400).json({ error: 'Goal must be at most 80 characters' })
+  }
+  if (!db.prepare('SELECT 1 FROM participants WHERE id = ?').get(req.params.id)) {
+    return res.status(404).json({ error: 'Participant not found' })
+  }
+  if (name !== undefined) db.prepare('UPDATE participants SET name = ? WHERE id = ?').run(name.trim(), req.params.id)
+  if (goal !== undefined) db.prepare('UPDATE participants SET goal = ? WHERE id = ?').run(goal.trim(), req.params.id)
   broadcast()
   res.json(readChallenge())
 })

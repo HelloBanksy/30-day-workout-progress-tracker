@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { CalendarDays, Check, Flame, Pencil, Plus, RotateCcw, Settings, Trash2, Trophy, Users } from "lucide-react"
 
+import { GoalInput } from "@/components/goal-input"
 import { ParticipantCards } from "@/components/participant-cards"
 import { RemoveDialog } from "@/components/remove-dialog"
 import { RenameDialog } from "@/components/rename-dialog"
@@ -31,7 +32,7 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "sh
 const dayIndexes = Array.from({ length: DAYS }, (_, i) => i)
 
 export default function App() {
-  const { challenge, error, setTitle, setStartDate, addParticipant, renameParticipant, removeParticipant, setDay, reset } = useChallenge()
+  const { challenge, error, setTitle, setStartDate, addParticipant, renameParticipant, setGoal, removeParticipant, setDay, reset } = useChallenge()
   const [me, setMe] = useMe()
 
   if (!challenge) {
@@ -136,6 +137,7 @@ export default function App() {
                 onSetMe={setMe}
                 onSetDay={setDay}
                 onRename={renameParticipant}
+                onSetGoal={setGoal}
                 onRemove={removeParticipant}
               />
             </div>
@@ -154,6 +156,7 @@ export default function App() {
                       <th className="sticky left-0 z-10 w-px bg-card text-left font-medium text-muted-foreground">
                         Participant
                       </th>
+                      <th className="w-40 pr-2 text-left font-medium text-muted-foreground">Goal</th>
                       {dayIndexes.map((i) => {
                         const date = dayDate(startDate, i)
                         return (
@@ -184,6 +187,7 @@ export default function App() {
                         startDate={startDate}
                         onToggle={(day, isDone) => setDay(p.id, day, isDone)}
                         onRename={(name) => renameParticipant(p.id, name)}
+                        onSetGoal={(goal) => setGoal(p.id, goal)}
                         onRemove={() => removeParticipant(p.id)}
                       />
                     ))}
@@ -267,6 +271,7 @@ function ParticipantRow(props: {
   startDate: string
   onToggle: (day: number, done: boolean) => void
   onRename: (name: string) => void
+  onSetGoal: (goal: string) => void
   onRemove: () => void
 }) {
   const { participant: p, done, today, startDate } = props
@@ -284,6 +289,14 @@ function ParticipantRow(props: {
           </Avatar>
           <span className="max-w-32 truncate font-medium">{p.name}</span>
         </div>
+      </td>
+      <td className="pr-2">
+        <GoalInput
+          name={p.name}
+          value={p.goal}
+          onCommit={props.onSetGoal}
+          className="h-8 min-w-28 border-transparent px-2 shadow-none hover:border-input dark:bg-transparent"
+        />
       </td>
       {dayIndexes.map((i) => {
         const isDone = doneSet.has(i)

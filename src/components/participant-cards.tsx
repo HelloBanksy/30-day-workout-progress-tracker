@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Check, ChevronDown, Flame, Pencil, Trash2, UserCheck } from "lucide-react"
 
+import { GoalInput } from "@/components/goal-input"
 import { RemoveDialog } from "@/components/remove-dialog"
 import { RenameDialog } from "@/components/rename-dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -42,6 +43,7 @@ export function ParticipantCards(props: {
   onSetMe: (id: string | null) => void
   onSetDay: (id: string, day: number, done: boolean) => void
   onRename: (id: string, name: string) => void
+  onSetGoal: (id: string, goal: string) => void
   onRemove: (id: string) => void
 }) {
   const { challenge, me } = props
@@ -66,6 +68,7 @@ export function ParticipantCards(props: {
           onSetMe={(isMe) => props.onSetMe(isMe ? p.id : null)}
           onSetDay={(day, done) => props.onSetDay(p.id, day, done)}
           onRename={(name) => props.onRename(p.id, name)}
+          onSetGoal={(goal) => props.onSetGoal(p.id, goal)}
           onRemove={() => props.onRemove(p.id)}
         />
       ))}
@@ -82,6 +85,7 @@ function ParticipantCard(props: {
   onSetMe: (isMe: boolean) => void
   onSetDay: (day: number, done: boolean) => void
   onRename: (name: string) => void
+  onSetGoal: (goal: string) => void
   onRemove: () => void
 }) {
   const { participant: p, done, startDate, today, isMe } = props
@@ -111,6 +115,7 @@ function ParticipantCard(props: {
               <span className="truncate font-medium">{p.name}</span>
               {isMe && <Badge variant="secondary">You</Badge>}
             </span>
+            {p.goal && <span className="block truncate text-xs text-muted-foreground">Goal: {p.goal}</span>}
             <span className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 {done.length}/{DAYS}
@@ -152,6 +157,7 @@ function ParticipantCard(props: {
 
       {open && (
         <div className="border-t p-3">
+          <GoalInput name={p.name} value={p.goal} onCommit={props.onSetGoal} className="mb-3" />
           <div className="grid grid-cols-7 gap-1">
             {weekdayLabels.map((label, i) => (
               <div key={i} className="pb-1 text-center text-xs text-muted-foreground">

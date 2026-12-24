@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 export const DAYS = 30
 
-export type Participant = { id: string; name: string; color: string }
+export type Participant = { id: string; name: string; goal: string; color: string }
 
 export type Challenge = {
   title: string
@@ -113,6 +113,11 @@ export function useChallenge() {
       run(
         () => api(`/participants/${id}`, "PATCH", { name }),
         (c) => ({ ...c, participants: c.participants.map((p) => (p.id === id ? { ...p, name } : p)) }),
+      ),
+    setGoal: (id: string, goal: string) =>
+      run(
+        () => api(`/participants/${id}`, "PATCH", { goal }),
+        (c) => ({ ...c, participants: c.participants.map((p) => (p.id === id ? { ...p, goal } : p)) }),
       ),
     removeParticipant: (id: string) =>
       run(

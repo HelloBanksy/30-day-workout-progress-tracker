@@ -3,6 +3,7 @@
 A simple calendar-style app for tracking a 30-day workout challenge across any number of participants.
 
 - One row per participant, one column per day; click a day to mark a workout done
+- A free-text goal for each participant
 - Per-participant totals and streaks, plus team completion and a leader card
 - Phone layout with a one-tap "Today" button per person and a month-style calendar; mark which participant is you to keep your card on top
 - Editable title and start date; future days stay locked until they arrive
@@ -63,7 +64,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 | GET | `/api/challenge` | |
 | PATCH | `/api/challenge` | `{ title?, startDate? }` |
 | POST | `/api/participants` | `{ name }` |
-| PATCH | `/api/participants/:id` | `{ name }` |
+| PATCH | `/api/participants/:id` | `{ name?, goal? }` |
 | DELETE | `/api/participants/:id` | |
 | PUT | `/api/participants/:id/days/:day` | `{ done }` |
 | POST | `/api/reset` | |
