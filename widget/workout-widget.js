@@ -10,10 +10,10 @@
 // To show someone else, or skip step 3, type a participant's name into the
 // widget's "Parameter" field.
 //
-// Logging from the widget: while today isn't logged, the medium widget shows a
-// "Log today" button and the small widget logs on tap. iOS only lets a Scriptable
-// widget open something when tapped, so this briefly opens Scriptable, logs the
-// workout and shows the updated widget.
+// Logging from the widget: while today isn't logged, the widget shows a big
+// "Log today" button (on the small size, a tap anywhere logs). iOS only lets a
+// Scriptable widget open something when tapped, so this briefly opens Scriptable,
+// logs the workout and returns to the Home Screen.
 
 const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
 
@@ -178,44 +178,44 @@ function addDotGrid(stack, done, today, color, dot = 9, gap = 3) {
   }
 }
 
-function addPersonal(stack, data, person, today, compact, stale) {
+/** Full-width block that fills whatever height is left: the main thing on the widget. */
+function addBigButton(stack, label, background, textColor, url) {
+  const button = stack.addStack()
+  button.layoutVertically()
+  button.backgroundColor = background
+  button.cornerRadius = 12
+  if (url) button.url = url
+  button.addSpacer()
+  const row = button.addStack()
+  row.addSpacer()
+  addText(row, label, Font.boldSystemFont(15), textColor)
+  row.addSpacer()
+  button.addSpacer()
+}
+
+function addPersonal(stack, data, person, today, stale) {
   const done = data.done[person.id] || []
   const color = new Color(person.color)
   const streak = currentStreak(done, today)
-  const active = today >= 0 && today < DAYS
 
-  addText(stack, person.name, Font.semiboldSystemFont(13), C.text)
-  addText(stack, statusLine(today), Font.systemFont(10), C.muted)
-  stack.addSpacer(compact ? 4 : 6)
-
-  const count = stack.addStack()
-  count.bottomAlignContent()
-  addText(count, done.length, Font.boldSystemFont(30), color)
-  addText(count, ` / ${DAYS}`, Font.mediumSystemFont(13), C.muted)
-  if (streak > 1) {
-    count.addSpacer()
-    addText(count, `🔥 ${streak}`, Font.mediumSystemFont(13), C.text)
-  }
-  stack.addSpacer(compact ? 4 : 6)
-
+  const header = stack.addStack()
+  header.centerAlignContent()
+  addText(header, person.name, Font.semiboldSystemFont(13), C.text)
+  header.addSpacer()
+  addText(header, `${done.length}/${DAYS}`, Font.semiboldSystemFont(13), color)
+  addText(stack, streak > 1 ? `${statusLine(today)} · 🔥 ${streak}` : statusLine(today), Font.systemFont(10), C.muted)
+  stack.addSpacer(6)
   addDotGrid(stack, done, today, color)
-  stack.addSpacer()
+  stack.addSpacer(8)
 
-  if (!active) return
-  if (done.includes(today)) {
-    addText(stack, "✓ Done today", Font.mediumSystemFont(11), color)
+  if (today < 0 || today >= DAYS) {
+    stack.addSpacer()
+  } else if (done.includes(today)) {
+    addBigButton(stack, "✓ Done today", new Color(person.color, 0.15), color, null)
   } else if (stale) {
-    addText(stack, "○ Not logged today", Font.mediumSystemFont(11), C.muted)
-  } else if (compact) {
-    // Small widgets have a single tap target: the whole widget.
-    addText(stack, "Tap to log today", Font.semiboldSystemFont(11), color)
+    addBigButton(stack, "Offline", C.empty, C.muted, null)
   } else {
-    const button = stack.addStack()
-    button.url = logUrl(person)
-    button.backgroundColor = color
-    button.cornerRadius = 9
-    button.setPadding(5, 12, 5, 12)
-    addText(button, "Log today", Font.semiboldSystemFont(12), Color.white())
+    addBigButton(stack, "Log today", color, Color.white(), logUrl(person))
   }
 }
 
@@ -281,10 +281,10 @@ function buildWidget(data, person, stale, family) {
 
   const w = new ListWidget()
   w.backgroundColor = C.bg
-  w.setPadding(14, 14, 12, 14)
+  w.setPadding(12, 12, 12, 12)
 
   if (family === "small") {
-    addPersonal(w, data, person, today, true, stale)
+    addPersonal(w, data, person, today, stale)
     if (!stale && canLogToday(data, person, today)) w.url = logUrl(person)
   } else {
     const columns = w.addStack()
@@ -292,7 +292,7 @@ function buildWidget(data, person, stale, family) {
     const left = columns.addStack()
     left.layoutVertically()
     left.size = new Size(130, 0)
-    addPersonal(left, data, person, today, false, stale)
+    addPersonal(left, data, person, today, stale)
     columns.addSpacer(16)
     const right = columns.addStack()
     right.layoutVertically()
@@ -309,6 +309,7 @@ function buildWidget(data, person, stale, family) {
 // ---------- run ----------
 
 let widget
+let loggedFromWidget = false
 try {
   let { data, stale } = await loadChallenge()
   const query = args.queryParameters || {}
@@ -316,7 +317,10 @@ try {
   if (query.action === "done") {
     // Launched from the widget's log button.
     person = data.participants.find((p) => p.id === query.id) || null
-    if (person && !stale) data = await logToday(data, person)
+    if (person && !stale) {
+      data = await logToday(data, person)
+      loggedFromWidget = true
+    }
   } else {
     person = findParticipant(data)
     if (config.runsInApp && !(args.widgetParameter || "").trim()) person = (await pickParticipant(data)) || person
@@ -331,6 +335,9 @@ widget.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
 
 if (config.runsInWidget) {
   Script.setWidget(widget)
+} else if (loggedFromWidget && typeof App !== "undefined" && typeof App.close === "function") {
+  // Logged from the Home Screen: go straight back there.
+  App.close()
 } else if (config.widgetFamily === "small") {
   await widget.presentSmall()
 } else {

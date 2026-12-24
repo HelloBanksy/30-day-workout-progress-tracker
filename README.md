@@ -69,9 +69,10 @@ their goal. Tapping it opens the tracker.
 3. Run it once in the app and pick your name.
 4. Add a Scriptable widget to the Home Screen, edit it, and select the script.
 
-While today isn't logged, the medium widget shows a "Log today" button and the small
-widget logs on tap. iOS only lets a Scriptable widget open something when tapped, so
-this briefly opens Scriptable, logs the workout and shows the updated widget.
+While today isn't logged, the widget's main element is a large "Log today" button
+(on the small size, a tap anywhere logs). iOS only lets a Scriptable widget open
+something when tapped, so this briefly opens Scriptable, logs the workout and returns
+to the Home Screen.
 
 iOS refreshes the widget on its own schedule (roughly every 15 minutes or more).
 
