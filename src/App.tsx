@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react"
-import { CalendarDays, Check, Flame, Plus, RotateCcw, Settings, Trash2, Trophy, Users } from "lucide-react"
+import { CalendarDays, Check, Flame, Pencil, Plus, RotateCcw, Settings, Trash2, Trophy, Users } from "lucide-react"
 
 import { ParticipantCards } from "@/components/participant-cards"
 import { RemoveDialog } from "@/components/remove-dialog"
+import { RenameDialog } from "@/components/rename-dialog"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -30,7 +31,7 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "sh
 const dayIndexes = Array.from({ length: DAYS }, (_, i) => i)
 
 export default function App() {
-  const { challenge, error, setTitle, setStartDate, addParticipant, removeParticipant, setDay, reset } = useChallenge()
+  const { challenge, error, setTitle, setStartDate, addParticipant, renameParticipant, removeParticipant, setDay, reset } = useChallenge()
   const [me, setMe] = useMe()
 
   if (!challenge) {
@@ -134,6 +135,7 @@ export default function App() {
                 me={me}
                 onSetMe={setMe}
                 onSetDay={setDay}
+                onRename={renameParticipant}
                 onRemove={removeParticipant}
               />
             </div>
@@ -181,6 +183,7 @@ export default function App() {
                         today={today}
                         startDate={startDate}
                         onToggle={(day, isDone) => setDay(p.id, day, isDone)}
+                        onRename={(name) => renameParticipant(p.id, name)}
                         onRemove={() => removeParticipant(p.id)}
                       />
                     ))}
@@ -263,6 +266,7 @@ function ParticipantRow(props: {
   today: number
   startDate: string
   onToggle: (day: number, done: boolean) => void
+  onRename: (name: string) => void
   onRemove: () => void
 }) {
   const { participant: p, done, today, startDate } = props
@@ -325,7 +329,12 @@ function ParticipantRow(props: {
           )}
         </div>
       </td>
-      <td>
+      <td className="whitespace-nowrap">
+        <RenameDialog name={p.name} onRename={props.onRename}>
+          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={`Rename ${p.name}`}>
+            <Pencil className="size-4" />
+          </Button>
+        </RenameDialog>
         <RemoveDialog name={p.name} onRemove={props.onRemove}>
           <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={`Remove ${p.name}`}>
             <Trash2 className="size-4" />

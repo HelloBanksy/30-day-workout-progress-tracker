@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { Check, ChevronDown, Flame, Trash2, UserCheck } from "lucide-react"
+import { Check, ChevronDown, Flame, Pencil, Trash2, UserCheck } from "lucide-react"
 
 import { RemoveDialog } from "@/components/remove-dialog"
+import { RenameDialog } from "@/components/rename-dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,6 +41,7 @@ export function ParticipantCards(props: {
   me: string | null
   onSetMe: (id: string | null) => void
   onSetDay: (id: string, day: number, done: boolean) => void
+  onRename: (id: string, name: string) => void
   onRemove: (id: string) => void
 }) {
   const { challenge, me } = props
@@ -63,6 +65,7 @@ export function ParticipantCards(props: {
           isMe={p.id === knownMe}
           onSetMe={(isMe) => props.onSetMe(isMe ? p.id : null)}
           onSetDay={(day, done) => props.onSetDay(p.id, day, done)}
+          onRename={(name) => props.onRename(p.id, name)}
           onRemove={() => props.onRemove(p.id)}
         />
       ))}
@@ -78,6 +81,7 @@ function ParticipantCard(props: {
   isMe: boolean
   onSetMe: (isMe: boolean) => void
   onSetDay: (day: number, done: boolean) => void
+  onRename: (name: string) => void
   onRemove: () => void
 }) {
   const { participant: p, done, startDate, today, isMe } = props
@@ -185,13 +189,19 @@ function ParticipantCard(props: {
               )
             })}
           </div>
-          <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button variant={isMe ? "secondary" : "outline"} size="sm" onClick={() => props.onSetMe(!isMe)}>
               <UserCheck className="size-4" />
               {isMe ? "Not me" : "This is me"}
             </Button>
+            <RenameDialog name={p.name} onRename={props.onRename}>
+              <Button variant="outline" size="sm">
+                <Pencil className="size-4" />
+                Rename
+              </Button>
+            </RenameDialog>
             <RemoveDialog name={p.name} onRemove={props.onRemove}>
-              <Button variant="ghost" size="sm" className="text-muted-foreground">
+              <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground">
                 <Trash2 className="size-4" />
                 Remove
               </Button>

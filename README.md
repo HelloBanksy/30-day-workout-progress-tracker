@@ -63,6 +63,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 | GET | `/api/challenge` | |
 | PATCH | `/api/challenge` | `{ title?, startDate? }` |
 | POST | `/api/participants` | `{ name }` |
+| PATCH | `/api/participants/:id` | `{ name }` |
 | DELETE | `/api/participants/:id` | |
 | PUT | `/api/participants/:id/days/:day` | `{ done }` |
 | POST | `/api/reset` | |

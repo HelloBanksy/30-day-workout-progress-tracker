@@ -113,6 +113,15 @@ app.post('/api/participants', (req, res) => {
   res.status(201).json(readChallenge())
 })
 
+app.patch('/api/participants/:id', (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+  if (!name || name.length > 40) return res.status(400).json({ error: 'Name must be 1–40 characters' })
+  const { changes } = db.prepare('UPDATE participants SET name = ? WHERE id = ?').run(name, req.params.id)
+  if (!changes) return res.status(404).json({ error: 'Participant not found' })
+  broadcast()
+  res.json(readChallenge())
+})
+
 app.delete('/api/participants/:id', (req, res) => {
   db.prepare('DELETE FROM participants WHERE id = ?').run(req.params.id)
   broadcast()

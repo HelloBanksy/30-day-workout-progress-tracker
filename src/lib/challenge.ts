@@ -109,6 +109,11 @@ export function useChallenge() {
     setStartDate: (startDate: string) =>
       run(() => api("/challenge", "PATCH", { startDate }), (c) => ({ ...c, startDate })),
     addParticipant: (name: string) => run(() => api("/participants", "POST", { name })),
+    renameParticipant: (id: string, name: string) =>
+      run(
+        () => api(`/participants/${id}`, "PATCH", { name }),
+        (c) => ({ ...c, participants: c.participants.map((p) => (p.id === id ? { ...p, name } : p)) }),
+      ),
     removeParticipant: (id: string) =>
       run(
         () => api(`/participants/${id}`, "DELETE"),
