@@ -20,6 +20,7 @@ const BASE_URL = "https://your-tracker.example.com" // ← your tracker's addres
 const DAYS = 30
 const STORE_KEY = "workout-widget-participant"
 const REFRESH_MINUTES = 15
+const TIMEOUT_SECONDS = 30
 
 const C = {
   bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
@@ -36,14 +37,25 @@ function cachePath() {
   return fm.joinPath(fm.cacheDirectory(), "workout-widget.json")
 }
 
+async function fetchChallenge() {
+  const req = new Request(`${BASE_URL}/api/challenge`)
+  req.timeoutInterval = TIMEOUT_SECONDS
+  const data = await req.loadJSON()
+  if (!data || !Array.isArray(data.participants)) throw new Error("The address answered, but not with tracker data")
+  return data
+}
+
 /** Latest challenge from the server, falling back to the last copy that loaded. */
 async function loadChallenge() {
   const fm = FileManager.local()
   try {
-    const req = new Request(`${BASE_URL}/api/challenge`)
-    req.timeoutInterval = 10
-    const data = await req.loadJSON()
-    if (!data || !Array.isArray(data.participants)) throw new Error("Unexpected response")
+    let data
+    try {
+      data = await fetchChallenge()
+    } catch {
+      // A first attempt can stall while the phone settles on a connection type; try once more.
+      data = await fetchChallenge()
+    }
     fm.writeString(cachePath(), JSON.stringify(data))
     return { data, stale: false }
   } catch (e) {
@@ -59,7 +71,7 @@ async function logToday(data, person) {
   req.method = "PUT"
   req.headers = { "Content-Type": "application/json" }
   req.body = JSON.stringify({ done: true })
-  req.timeoutInterval = 10
+  req.timeoutInterval = TIMEOUT_SECONDS
   const updated = await req.loadJSON()
   if (!updated || !Array.isArray(updated.participants)) throw new Error((updated && updated.error) || "Could not log the workout")
   FileManager.local().writeString(cachePath(), JSON.stringify(updated))
@@ -311,7 +323,7 @@ try {
   }
   widget = buildWidget(data, person, stale, config.widgetFamily || "medium")
 } catch (e) {
-  widget = messageWidget("Can't reach the tracker", `Check BASE_URL at the top of the script. (${e.message || e})`)
+  widget = messageWidget("Can't reach the tracker", `${e.message || e}\nTried ${BASE_URL}/api/challenge`)
 }
 
 if (!widget.url) widget.url = BASE_URL
