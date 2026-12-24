@@ -36,7 +36,16 @@ function initials(name: string) {
 }
 
 export default function App() {
-  const { challenge, setTitle, setStartDate, addParticipant, removeParticipant, toggleDay, reset } = useChallenge()
+  const { challenge, error, setTitle, setStartDate, addParticipant, removeParticipant, setDay, reset } = useChallenge()
+
+  if (!challenge) {
+    return (
+      <div className="flex min-h-svh items-center justify-center p-8 text-sm text-muted-foreground">
+        {error ?? "Loading…"}
+      </div>
+    )
+  }
+
   const { participants, done, startDate } = challenge
 
   const today = todayIndex(startDate)
@@ -57,14 +66,14 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="mx-auto flex min-h-svh max-w-7xl flex-col gap-6 p-4 sm:p-8">
+        {error && (
+          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </div>
+        )}
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <Input
-              aria-label="Challenge title"
-              value={challenge.title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="h-auto border-transparent px-0 text-2xl font-semibold tracking-tight shadow-none hover:border-input focus-visible:px-2 md:text-3xl dark:bg-transparent"
-            />
+            <TitleInput value={challenge.title} onCommit={setTitle} />
             <p className="text-sm text-muted-foreground">{status}</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -106,7 +115,7 @@ export default function App() {
         <Card>
           <CardHeader>
             <CardTitle>Calendar</CardTitle>
-            <CardDescription>Tap a day to mark a workout done. Future days unlock as they arrive.</CardDescription>
+            <CardDescription>Tap a day to mark a workout done. Changes show up on everyone's device straight away.</CardDescription>
           </CardHeader>
           <CardContent>
             {participants.length === 0 ? (
@@ -151,7 +160,7 @@ export default function App() {
                         done={done[p.id] ?? []}
                         today={today}
                         startDate={startDate}
-                        onToggle={(day) => toggleDay(p.id, day)}
+                        onToggle={(day, isDone) => setDay(p.id, day, isDone)}
                         onRemove={() => removeParticipant(p.id)}
                       />
                     ))}
@@ -163,6 +172,28 @@ export default function App() {
         </Card>
       </div>
     </TooltipProvider>
+  )
+}
+
+/** Edits a local draft and saves on blur or Enter, so live updates never fight the cursor. */
+function TitleInput({ value, onCommit }: { value: string; onCommit: (title: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+
+  function commit() {
+    if (draft !== null && draft !== value) onCommit(draft)
+    setDraft(null)
+  }
+
+  return (
+    <Input
+      aria-label="Challenge title"
+      value={draft ?? value}
+      maxLength={80}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      className="h-auto border-transparent px-0 text-2xl font-semibold tracking-tight shadow-none hover:border-input focus-visible:px-2 md:text-3xl dark:bg-transparent"
+    />
   )
 }
 
@@ -193,7 +224,7 @@ function ParticipantRow(props: {
   done: number[]
   today: number
   startDate: string
-  onToggle: (day: number) => void
+  onToggle: (day: number, done: boolean) => void
   onRemove: () => void
 }) {
   const { participant: p, done, today, startDate } = props
@@ -224,7 +255,7 @@ function ParticipantRow(props: {
               aria-pressed={isDone}
               aria-label={label}
               title={label}
-              onClick={() => props.onToggle(i)}
+              onClick={() => props.onToggle(i, !isDone)}
               className={cn(
                 "flex h-8 w-full items-center justify-center rounded-md border transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 isDone ? "border-transparent text-white" : "bg-muted/40 hover:bg-accent",
