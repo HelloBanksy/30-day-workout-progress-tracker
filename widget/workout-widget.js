@@ -349,20 +349,21 @@ function addOthers(stack, data, person, today, max) {
   stack.addSpacer()
 }
 
-/** 30 squares, 10 per row: filled = workout logged, ringed = today. */
+/** 30 squares, 15 per row: filled = workout logged, ringed = today. */
 function addDotGrid(stack, done, today, color, width) {
+  const perRow = 15
   const gap = 4
-  const dot = Math.floor((width - 9 * gap) / 10)
+  const dot = Math.floor((width - (perRow - 1) * gap) / perRow)
   const set = new Set(done)
   const grid = stack.addStack()
   grid.layoutVertically()
   grid.spacing = gap
-  for (let r = 0; r < 3; r++) {
+  for (let r = 0; r < DAYS / perRow; r++) {
     const line = grid.addStack()
     line.layoutHorizontally()
     line.spacing = gap
-    for (let col = 0; col < 10; col++) {
-      const i = r * 10 + col
+    for (let col = 0; col < perRow; col++) {
+      const i = r * perRow + col
       const cell = line.addStack()
       cell.size = new Size(dot, dot)
       cell.cornerRadius = dot / 4
@@ -457,15 +458,15 @@ function buildWidget(data, person, stale, family) {
     addText(w, `${sum.mine}/${DAYS} · 🔥 ${sum.streak} · #${sum.rank}`, Font.semiboldSystemFont(12), C.muted)
     if (canAnswer && !(data.done[person.id] || []).includes(today)) w.url = answerUrl(person, "yes")
   } else if (family === "large") {
-    addQuestion(w, data, person, today, stale, { height: 56 })
-    w.addSpacer(12)
+    // Heights here add up to about 295pt, which fits the large widget on current iPhones.
+    addQuestion(w, data, person, today, stale, { height: 52 })
+    w.addSpacer(10)
     addStats(w, sum)
-    w.addSpacer(12)
-    addDotGrid(w, data.done[person.id] || [], today, new Color(person.color), 290)
-    w.addSpacer(12)
+    w.addSpacer(10)
+    addDotGrid(w, data.done[person.id] || [], today, new Color(person.color), 284)
+    w.addSpacer(10)
     addLeaderboard(w, data, person, sum, today)
     w.addSpacer()
-    if (person.goal) addText(w, `Goal: ${person.goal}`, Font.systemFont(11), C.muted)
   } else {
     if (data.participants.length > 1) {
       // Left: your question and totals. Right: everyone else.
