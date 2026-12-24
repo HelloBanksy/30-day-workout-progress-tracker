@@ -125,3 +125,35 @@ export function useChallenge() {
     reset: () => run(() => api("/reset", "POST"), (c) => ({ ...c, done: {} })),
   }
 }
+
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("")
+}
+
+const ME_KEY = "workout-tracker:me"
+
+/** Which participant this device belongs to. Kept on the device only. */
+export function useMe() {
+  const [me, setMeState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(ME_KEY)
+    } catch {
+      return null
+    }
+  })
+  const setMe = useCallback((id: string | null) => {
+    setMeState(id)
+    try {
+      if (id) localStorage.setItem(ME_KEY, id)
+      else localStorage.removeItem(ME_KEY)
+    } catch {
+      // Storage blocked: remember for this visit only.
+    }
+  }, [])
+  return [me, setMe] as const
+}

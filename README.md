@@ -4,6 +4,7 @@ A simple calendar-style app for tracking a 30-day workout challenge across any n
 
 - One row per participant, one column per day; click a day to mark a workout done
 - Per-participant totals and streaks, plus team completion and a leader card
+- Phone layout with a one-tap "Today" button per person and a month-style calendar; mark which participant is you to keep your card on top
 - Editable title and start date; future days stay locked until they arrive
 - A small server stores the data, so everyone can log from their own device and see changes live
 

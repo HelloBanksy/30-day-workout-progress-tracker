@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from "react"
-import { CalendarDays, Check, Flame, Plus, RotateCcw, Trash2, Trophy, Users } from "lucide-react"
+import { CalendarDays, Check, Flame, Plus, RotateCcw, Settings, Trash2, Trophy, Users } from "lucide-react"
+
+import { ParticipantCards } from "@/components/participant-cards"
+import { RemoveDialog } from "@/components/remove-dialog"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -19,24 +22,16 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { DAYS, currentStreak, dayDate, todayIndex, useChallenge, type Participant } from "@/lib/challenge"
+import { DAYS, currentStreak, dayDate, initials, todayIndex, useChallenge, useMe, type Participant } from "@/lib/challenge"
 import { cn } from "@/lib/utils"
 
 const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: "narrow" })
 const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" })
 const dayIndexes = Array.from({ length: DAYS }, (_, i) => i)
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("")
-}
-
 export default function App() {
   const { challenge, error, setTitle, setStartDate, addParticipant, removeParticipant, setDay, reset } = useChallenge()
+  const [me, setMe] = useMe()
 
   if (!challenge) {
     return (
@@ -71,38 +66,50 @@ export default function App() {
             {error}
           </div>
         )}
-        <header className="flex flex-wrap items-end justify-between gap-4">
+        <header className="flex items-center justify-between gap-2 md:flex-wrap md:items-end md:gap-4">
           <div className="min-w-0 flex-1">
             <TitleInput value={challenge.title} onCommit={setTitle} />
             <p className="text-sm text-muted-foreground">{status}</p>
           </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="start-date" className="text-xs text-muted-foreground">
-                Start date
-              </Label>
-              <Input
-                id="start-date"
-                type="date"
-                value={startDate}
-                onChange={(e) => e.target.value && setStartDate(e.target.value)}
-                className="w-40"
-              />
-            </div>
+          <div className="hidden flex-wrap items-end gap-2 md:flex">
+            <StartDateField id="start-date" value={startDate} onChange={setStartDate} />
             <ResetDialog onReset={reset} disabled={totalDone === 0} />
             <AddParticipantDialog onAdd={addParticipant} />
           </div>
+          <div className="flex gap-2 md:hidden">
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="icon" className="size-11" aria-label="Challenge settings">
+                  <Settings className="size-5" />
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Challenge settings</DialogTitle>
+                  <DialogDescription>These apply to everyone in the challenge.</DialogDescription>
+                </DialogHeader>
+                <StartDateField id="start-date-mobile" value={startDate} onChange={setStartDate} />
+                <ResetDialog onReset={reset} disabled={totalDone === 0} />
+              </DialogContent>
+            </Dialog>
+            <AddParticipantDialog onAdd={addParticipant} compact />
+          </div>
         </header>
 
-        <section className="grid gap-4 sm:grid-cols-3">
-          <StatCard icon={<CalendarDays className="size-4" />} label="Progress" value={`${elapsed} / ${DAYS} days`}>
-            <Progress value={(elapsed / DAYS) * 100} className="mt-3" />
+        <section className="grid grid-cols-3 gap-2 md:gap-4">
+          <StatCard
+            icon={<CalendarDays className="size-4" />}
+            label="Progress"
+            value={`${elapsed} / ${DAYS}`}
+            hint="days"
+          >
+            <Progress value={(elapsed / DAYS) * 100} className="mt-2 h-1.5 md:mt-3 md:h-2" />
           </StatCard>
           <StatCard
             icon={<Users className="size-4" />}
-            label="Team completion"
+            label="Team"
             value={`${teamRate}%`}
-            hint={`${totalDone} of ${possible} workouts logged`}
+            hint={`${totalDone} of ${possible} logged`}
           />
           <StatCard
             icon={<Trophy className="size-4" />}
@@ -112,19 +119,32 @@ export default function App() {
           />
         </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Calendar</CardTitle>
-            <CardDescription>Tap a day to mark a workout done. Changes show up on everyone's device straight away.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {participants.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-12 text-center">
-                <Users className="size-8 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">No participants yet. Add the first one to get started.</p>
-                <AddParticipantDialog onAdd={addParticipant} />
-              </div>
-            ) : (
+        {participants.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-4 py-12 text-center">
+            <Users className="size-8 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">No participants yet. Add the first one to get started.</p>
+            <AddParticipantDialog onAdd={addParticipant} />
+          </div>
+        ) : (
+          <>
+            <div className="md:hidden">
+              <ParticipantCards
+                challenge={challenge}
+                today={today}
+                me={me}
+                onSetMe={setMe}
+                onSetDay={setDay}
+                onRemove={removeParticipant}
+              />
+            </div>
+            <Card className="hidden md:flex">
+              <CardHeader>
+                <CardTitle>Calendar</CardTitle>
+                <CardDescription>
+                  Click a day to mark a workout done. Changes show up on everyone's device straight away.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
               <div className="overflow-x-auto">
                 <table className="w-full border-separate border-spacing-x-0.5 border-spacing-y-1 text-sm">
                   <thead>
@@ -167,9 +187,10 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
     </TooltipProvider>
   )
@@ -192,8 +213,25 @@ function TitleInput({ value, onCommit }: { value: string; onCommit: (title: stri
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className="h-auto border-transparent px-0 text-2xl font-semibold tracking-tight shadow-none hover:border-input focus-visible:px-2 md:text-3xl dark:bg-transparent"
+      className="h-auto border-transparent px-0 text-xl font-semibold tracking-tight shadow-none hover:border-input focus-visible:px-2 md:text-3xl dark:bg-transparent"
     />
+  )
+}
+
+function StartDateField(props: { id: string; value: string; onChange: (date: string) => void }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={props.id} className="text-xs text-muted-foreground">
+        Start date
+      </Label>
+      <Input
+        id={props.id}
+        type="date"
+        value={props.value}
+        onChange={(e) => e.target.value && props.onChange(e.target.value)}
+        className="md:w-40"
+      />
+    </div>
   )
 }
 
@@ -205,14 +243,14 @@ function StatCard(props: {
   children?: React.ReactNode
 }) {
   return (
-    <Card>
-      <CardContent>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+    <Card className="py-3 md:py-6">
+      <CardContent className="px-3 md:px-6">
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground md:gap-2 md:text-sm">
           {props.icon}
-          {props.label}
+          <span className="truncate">{props.label}</span>
         </div>
-        <div className="mt-1 truncate text-2xl font-semibold">{props.value}</div>
-        {props.hint && <p className="text-xs text-muted-foreground">{props.hint}</p>}
+        <div className="mt-1 truncate text-lg font-semibold md:text-2xl">{props.value}</div>
+        {props.hint && <p className="truncate text-xs text-muted-foreground">{props.hint}</p>}
         {props.children}
       </CardContent>
     </Card>
@@ -288,33 +326,17 @@ function ParticipantRow(props: {
         </div>
       </td>
       <td>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={`Remove ${p.name}`}>
-              <Trash2 className="size-4" />
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Remove {p.name}?</DialogTitle>
-              <DialogDescription>Their logged workouts will be deleted. This can't be undone.</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button variant="outline">Cancel</Button>
-              </DialogClose>
-              <Button variant="destructive" onClick={props.onRemove}>
-                Remove
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <RemoveDialog name={p.name} onRemove={props.onRemove}>
+          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={`Remove ${p.name}`}>
+            <Trash2 className="size-4" />
+          </Button>
+        </RemoveDialog>
       </td>
     </tr>
   )
 }
 
-function AddParticipantDialog({ onAdd }: { onAdd: (name: string) => void }) {
+function AddParticipantDialog({ onAdd, compact }: { onAdd: (name: string) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
 
@@ -330,16 +352,22 @@ function AddParticipantDialog({ onAdd }: { onAdd: (name: string) => void }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>
-          <Plus className="size-4" />
-          Add participant
-        </Button>
+        {compact ? (
+          <Button size="icon" className="size-11" aria-label="Add participant">
+            <Plus className="size-5" />
+          </Button>
+        ) : (
+          <Button>
+            <Plus className="size-4" />
+            Add participant
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Add participant</DialogTitle>
-            <DialogDescription>They'll get their own row in the 30-day calendar.</DialogDescription>
+            <DialogDescription>They'll get their own 30-day calendar.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <Label htmlFor="participant-name">Name</Label>
