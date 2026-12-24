@@ -14,7 +14,8 @@
 // a row of totals. iOS only lets a Scriptable widget open something when tapped,
 // so answering briefly opens Scriptable, saves the answer and returns to the Home
 // Screen. The small size has room for one tap target only: tapping it answers ✓.
-// The large size adds the 30-day grid and a leaderboard.
+// The bottom line shows the other participants: their totals, and a ✓ for those who
+// have logged today. The large size adds the 30-day grid and a full leaderboard.
 
 const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
 
@@ -261,6 +262,33 @@ function addStats(stack, sum) {
   addStat(row, `#${sum.rank}`, `of ${sum.people}`)
 }
 
+/** One line about everyone else: each person's total, with a ✓ if they have logged today. */
+function addOthers(stack, data, person, today) {
+  const others = data.participants
+    .filter((p) => p.id !== person.id)
+    .map((p) => ({ p, days: data.done[p.id] || [] }))
+    .sort((a, b) => b.days.length - a.days.length)
+  if (others.length === 0) return
+  const max = 3
+  const row = stack.addStack()
+  row.centerAlignContent()
+  row.spacing = 4
+  others.slice(0, max).forEach(({ p, days }, i) => {
+    if (i > 0) row.addSpacer(6)
+    const dot = row.addStack()
+    dot.size = new Size(8, 8)
+    dot.cornerRadius = 4
+    dot.backgroundColor = new Color(p.color)
+    addText(row, `${p.name} ${days.length}`, Font.mediumSystemFont(12), C.text)
+    if (days.includes(today)) addText(row, "✓", Font.boldSystemFont(12), new Color(YES))
+  })
+  if (others.length > max) {
+    row.addSpacer(6)
+    addText(row, `+${others.length - max}`, Font.mediumSystemFont(12), C.muted)
+  }
+  row.addSpacer()
+}
+
 /** 30 squares, 10 per row: filled = workout logged, ringed = today. */
 function addDotGrid(stack, done, today, color, width) {
   const gap = 4
@@ -287,7 +315,7 @@ function addDotGrid(stack, done, today, color, width) {
   }
 }
 
-function addLeaderboard(stack, data, person, sum) {
+function addLeaderboard(stack, data, person, sum, today) {
   const head = stack.addStack()
   addText(head, "Leaderboard", Font.semiboldSystemFont(12), C.muted)
   head.addSpacer()
@@ -296,7 +324,7 @@ function addLeaderboard(stack, data, person, sum) {
   const ranked = [...data.participants]
     .map((p) => ({ p, n: (data.done[p.id] || []).length }))
     .sort((a, b) => b.n - a.n)
-  for (const { p, n } of ranked.slice(0, 4)) {
+  for (const { p, n } of ranked.slice(0, 5)) {
     const row = stack.addStack()
     row.centerAlignContent()
     const dot = row.addStack()
@@ -306,6 +334,10 @@ function addLeaderboard(stack, data, person, sum) {
     row.addSpacer(7)
     addText(row, p.name, p.id === person.id ? Font.boldSystemFont(14) : Font.systemFont(14), C.text)
     row.addSpacer()
+    if ((data.done[p.id] || []).includes(today)) {
+      addText(row, "✓ today", Font.semiboldSystemFont(11), new Color(YES))
+      row.addSpacer(8)
+    }
     addText(row, n, Font.semiboldSystemFont(14), C.muted)
     stack.addSpacer(3)
   }
@@ -365,13 +397,15 @@ function buildWidget(data, person, stale, family) {
     w.addSpacer(12)
     addDotGrid(w, data.done[person.id] || [], today, new Color(person.color), 290)
     w.addSpacer(12)
-    addLeaderboard(w, data, person, sum)
+    addLeaderboard(w, data, person, sum, today)
     w.addSpacer()
     if (person.goal) addText(w, `Goal: ${person.goal}`, Font.systemFont(11), C.muted)
   } else {
     addQuestion(w, data, person, today, stale)
     w.addSpacer(8)
     addStats(w, sum)
+    w.addSpacer(6)
+    addOthers(w, data, person, today)
   }
 
   if (stale) addText(w, "Offline — showing last update", Font.systemFont(8), C.muted)
