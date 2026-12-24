@@ -15,8 +15,9 @@
 // so answering briefly opens Scriptable, saves the answer and returns to the Home
 // Screen. The small size has room for one tap target only: tapping it answers ✓.
 // The right side shows the other participants: whether each has logged today (✓ or
-// ○) and how they're doing overall. The large size adds the 30-day grid and a full
-// leaderboard.
+// ○) and how they're doing overall. In bigger groups it shows how many have logged
+// today, the leader, and the people ranked right around you. The large size adds
+// the 30-day grid and a leaderboard.
 
 const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
 
@@ -273,18 +274,59 @@ function addTodayMark(row, days, today) {
   else addText(row, "○", Font.systemFont(13), C.muted)
 }
 
-/** Everyone else, best first: whether they've logged today, and how they're doing overall. */
+/** Everyone, best first, each with their place (ties share a place). */
+function rankAll(data) {
+  const rows = data.participants.map((p) => ({ p, days: data.done[p.id] || [] }))
+  rows.sort((a, b) => b.days.length - a.days.length)
+  for (const row of rows) row.rank = 1 + rows.filter((r) => r.days.length > row.days.length).length
+  return rows
+}
+
+/**
+ * Which rows to show when not everyone fits: the leader and the people right around
+ * you, then whoever is next from the top until `max` rows are used.
+ */
+function pickRows(ranked, meId, max, includeMe) {
+  const me = ranked.findIndex((r) => r.p.id === meId)
+  const pool = ranked.map((_, i) => i).filter((i) => includeMe || i !== me)
+  if (pool.length <= max) return pool.map((i) => ranked[i])
+  const wanted = [0, me - 1, me, me + 1].filter((i) => pool.includes(i))
+  const chosen = [...new Set(wanted)].slice(0, max)
+  for (const i of pool) {
+    if (chosen.length >= max) break
+    if (!chosen.includes(i)) chosen.push(i)
+  }
+  return chosen.sort((a, b) => a - b).map((i) => ranked[i])
+}
+
+function loggedToday(data, today) {
+  return data.participants.filter((p) => (data.done[p.id] || []).includes(today)).length
+}
+
+/**
+ * The other participants: whether each has logged today, and how they're doing overall.
+ * Small groups are listed in full; bigger ones get a count for today plus the leader
+ * and the people ranked right around you.
+ */
 function addOthers(stack, data, person, today, max) {
-  const others = data.participants
-    .filter((p) => p.id !== person.id)
-    .map((p) => ({ p, days: data.done[p.id] || [] }))
-    .sort((a, b) => b.days.length - a.days.length)
+  const active = today >= 0 && today < DAYS
+  const ranked = rankAll(data)
+  const everyoneFits = ranked.length - 1 <= max
+  const rows = pickRows(ranked, person.id, max, false)
+
   const head = stack.addStack()
-  addText(head, others.length > max ? `Top ${max} of ${others.length} others` : "Others", Font.semiboldSystemFont(11), C.muted)
-  head.addSpacer()
-  if (today >= 0 && today < DAYS) addText(head, "today", Font.semiboldSystemFont(11), C.muted)
+  if (everyoneFits) {
+    addText(head, "Others", Font.semiboldSystemFont(11), C.muted)
+    head.addSpacer()
+    if (active) addText(head, "today", Font.semiboldSystemFont(11), C.muted)
+  } else if (active) {
+    addText(head, `${loggedToday(data, today)} of ${ranked.length} logged today`, Font.semiboldSystemFont(11), C.muted)
+  } else {
+    addText(head, `${ranked.length} participants`, Font.semiboldSystemFont(11), C.muted)
+  }
   stack.addSpacer(4)
-  for (const { p, days } of others.slice(0, max)) {
+
+  for (const { p, days, rank } of rows) {
     const row = stack.addStack()
     row.centerAlignContent()
     const dot = row.addStack()
@@ -298,7 +340,10 @@ function addOthers(stack, data, person, today, max) {
     const detail = stack.addStack()
     detail.addSpacer(15)
     const streak = currentStreak(days, today)
-    addText(detail, streak > 1 ? `${days.length}/${DAYS} · 🔥 ${streak}` : `${days.length}/${DAYS}`, Font.systemFont(10), C.muted)
+    const parts = [`${days.length}/${DAYS}`]
+    if (!everyoneFits) parts.unshift(`#${rank}`)
+    if (streak > 1) parts.push(`🔥 ${streak}`)
+    addText(detail, parts.join(" · "), Font.systemFont(10), C.muted)
     stack.addSpacer(3)
   }
   stack.addSpacer()
@@ -331,17 +376,20 @@ function addDotGrid(stack, done, today, color, width) {
 }
 
 function addLeaderboard(stack, data, person, sum, today) {
+  const active = today >= 0 && today < DAYS
+  const ranked = rankAll(data)
   const head = stack.addStack()
-  addText(head, "Leaderboard", Font.semiboldSystemFont(12), C.muted)
+  addText(head, `Leaderboard · team ${sum.teamRate}%`, Font.semiboldSystemFont(12), C.muted)
   head.addSpacer()
-  addText(head, today >= 0 && today < DAYS ? `Team ${sum.teamRate}% · today` : `Team ${sum.teamRate}%`, Font.semiboldSystemFont(12), C.muted)
+  if (active) addText(head, `${loggedToday(data, today)}/${ranked.length} today`, Font.semiboldSystemFont(12), C.muted)
   stack.addSpacer(5)
-  const ranked = [...data.participants]
-    .map((p) => ({ p, n: (data.done[p.id] || []).length }))
-    .sort((a, b) => b.n - a.n)
-  for (const { p, n } of ranked.slice(0, 5)) {
+  for (const { p, days, rank } of pickRows(ranked, person.id, 5, true)) {
     const row = stack.addStack()
     row.centerAlignContent()
+    const place = row.addStack()
+    place.size = new Size(20, 0)
+    addText(place, rank, Font.semiboldSystemFont(12), C.muted)
+    place.addSpacer()
     const dot = row.addStack()
     dot.size = new Size(10, 10)
     dot.cornerRadius = 5
@@ -349,13 +397,12 @@ function addLeaderboard(stack, data, person, sum, today) {
     row.addSpacer(7)
     addText(row, p.name, p.id === person.id ? Font.boldSystemFont(14) : Font.systemFont(14), C.text)
     row.addSpacer()
-    const days = data.done[p.id] || []
     const streak = currentStreak(days, today)
     if (streak > 1) {
       addText(row, `🔥 ${streak}`, Font.systemFont(11), C.muted)
       row.addSpacer(10)
     }
-    addText(row, `${n}/${DAYS}`, Font.semiboldSystemFont(13), C.muted)
+    addText(row, `${days.length}/${DAYS}`, Font.semiboldSystemFont(13), C.muted)
     row.addSpacer(10)
     addTodayMark(row, days, today)
     stack.addSpacer(3)

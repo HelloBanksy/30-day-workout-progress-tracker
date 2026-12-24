@@ -10,6 +10,7 @@ const MAX_PARTICIPANTS = 200
 const COLORS = [
   '#2563eb', '#db2777', '#16a34a', '#ea580c', '#7c3aed',
   '#0891b2', '#ca8a04', '#dc2626', '#4f46e5', '#0d9488',
+  '#65a30d', '#c026d3', '#0284c7', '#b45309', '#475569', '#e11d48',
 ]
 
 const root = path.resolve(import.meta.dirname, '..')
