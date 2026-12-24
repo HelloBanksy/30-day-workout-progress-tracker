@@ -61,7 +61,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 `widget/workout-widget.js` is a Home Screen widget for the free
 [Scriptable](https://scriptable.app) app. It shows one participant's total, streak,
-30-day dot grid and whether today is logged; the medium size adds a leaderboard and
+30-day dot grid and today's status; the medium size adds a leaderboard and
 their goal. Tapping it opens the tracker.
 
 1. Install Scriptable, create a new script and paste the file in.
@@ -69,8 +69,11 @@ their goal. Tapping it opens the tracker.
 3. Run it once in the app and pick your name.
 4. Add a Scriptable widget to the Home Screen, edit it, and select the script.
 
-The widget is read-only and iOS refreshes it on its own schedule (roughly every
-15 minutes or more).
+While today isn't logged, the medium widget shows a "Log today" button and the small
+widget logs on tap. iOS only lets a Scriptable widget open something when tapped, so
+this briefly opens Scriptable, logs the workout and shows the updated widget.
+
+iOS refreshes the widget on its own schedule (roughly every 15 minutes or more).
 
 ## API
 

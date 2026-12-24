@@ -9,6 +9,11 @@
 //
 // To show someone else, or skip step 3, type a participant's name into the
 // widget's "Parameter" field.
+//
+// Logging from the widget: while today isn't logged, the medium widget shows a
+// "Log today" button and the small widget logs on tap. iOS only lets a Scriptable
+// widget open something when tapped, so this briefly opens Scriptable, logs the
+// workout and shows the updated widget.
 
 const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
 
@@ -45,6 +50,29 @@ async function loadChallenge() {
     if (fm.fileExists(cachePath())) return { data: JSON.parse(fm.readString(cachePath())), stale: true }
     throw e
   }
+}
+
+async function logToday(data, person) {
+  const today = todayIndex(data.startDate)
+  if (today < 0 || today >= DAYS) return data
+  const req = new Request(`${BASE_URL}/api/participants/${person.id}/days/${today}`)
+  req.method = "PUT"
+  req.headers = { "Content-Type": "application/json" }
+  req.body = JSON.stringify({ done: true })
+  req.timeoutInterval = 10
+  const updated = await req.loadJSON()
+  if (!updated || !Array.isArray(updated.participants)) throw new Error((updated && updated.error) || "Could not log the workout")
+  FileManager.local().writeString(cachePath(), JSON.stringify(updated))
+  return updated
+}
+
+/** Opens Scriptable and runs this script to log today's workout for one participant. */
+function logUrl(person) {
+  return `scriptable:///run/${encodeURIComponent(Script.name())}?action=done&id=${encodeURIComponent(person.id)}`
+}
+
+function canLogToday(data, person, today) {
+  return today >= 0 && today < DAYS && !(data.done[person.id] || []).includes(today)
 }
 
 function parseDate(s) {
@@ -138,7 +166,7 @@ function addDotGrid(stack, done, today, color, dot = 9, gap = 3) {
   }
 }
 
-function addPersonal(stack, data, person, today, compact) {
+function addPersonal(stack, data, person, today, compact, stale) {
   const done = data.done[person.id] || []
   const color = new Color(person.color)
   const streak = currentStreak(done, today)
@@ -161,9 +189,21 @@ function addPersonal(stack, data, person, today, compact) {
   addDotGrid(stack, done, today, color)
   stack.addSpacer()
 
-  if (active) {
-    const doneToday = done.includes(today)
-    addText(stack, doneToday ? "✓ Done today" : "○ Not logged today", Font.mediumSystemFont(11), doneToday ? color : C.muted)
+  if (!active) return
+  if (done.includes(today)) {
+    addText(stack, "✓ Done today", Font.mediumSystemFont(11), color)
+  } else if (stale) {
+    addText(stack, "○ Not logged today", Font.mediumSystemFont(11), C.muted)
+  } else if (compact) {
+    // Small widgets have a single tap target: the whole widget.
+    addText(stack, "Tap to log today", Font.semiboldSystemFont(11), color)
+  } else {
+    const button = stack.addStack()
+    button.url = logUrl(person)
+    button.backgroundColor = color
+    button.cornerRadius = 9
+    button.setPadding(5, 12, 5, 12)
+    addText(button, "Log today", Font.semiboldSystemFont(12), Color.white())
   }
 }
 
@@ -232,14 +272,15 @@ function buildWidget(data, person, stale, family) {
   w.setPadding(14, 14, 12, 14)
 
   if (family === "small") {
-    addPersonal(w, data, person, today, true)
+    addPersonal(w, data, person, today, true, stale)
+    if (!stale && canLogToday(data, person, today)) w.url = logUrl(person)
   } else {
     const columns = w.addStack()
     columns.layoutHorizontally()
     const left = columns.addStack()
     left.layoutVertically()
     left.size = new Size(130, 0)
-    addPersonal(left, data, person, today, false)
+    addPersonal(left, data, person, today, false, stale)
     columns.addSpacer(16)
     const right = columns.addStack()
     right.layoutVertically()
@@ -257,15 +298,23 @@ function buildWidget(data, person, stale, family) {
 
 let widget
 try {
-  const { data, stale } = await loadChallenge()
-  let person = findParticipant(data)
-  if (config.runsInApp && !(args.widgetParameter || "").trim()) person = (await pickParticipant(data)) || person
+  let { data, stale } = await loadChallenge()
+  const query = args.queryParameters || {}
+  let person
+  if (query.action === "done") {
+    // Launched from the widget's log button.
+    person = data.participants.find((p) => p.id === query.id) || null
+    if (person && !stale) data = await logToday(data, person)
+  } else {
+    person = findParticipant(data)
+    if (config.runsInApp && !(args.widgetParameter || "").trim()) person = (await pickParticipant(data)) || person
+  }
   widget = buildWidget(data, person, stale, config.widgetFamily || "medium")
 } catch (e) {
   widget = messageWidget("Can't reach the tracker", `Check BASE_URL at the top of the script. (${e.message || e})`)
 }
 
-widget.url = BASE_URL
+if (!widget.url) widget.url = BASE_URL
 widget.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
 
 if (config.runsInWidget) {
