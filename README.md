@@ -57,6 +57,21 @@ To run the same setup on your own machine, at http://localhost:3000:
 docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
+## iPhone widget
+
+`widget/workout-widget.js` is a Home Screen widget for the free
+[Scriptable](https://scriptable.app) app. It shows one participant's total, streak,
+30-day dot grid and whether today is logged; the medium size adds a leaderboard and
+their goal. Tapping it opens the tracker.
+
+1. Install Scriptable, create a new script and paste the file in.
+2. Set `BASE_URL` at the top to your tracker's address.
+3. Run it once in the app and pick your name.
+4. Add a Scriptable widget to the Home Screen, edit it, and select the script.
+
+The widget is read-only and iOS refreshes it on its own schedule (roughly every
+15 minutes or more).
+
 ## API
 
 | Method | Path | Body |

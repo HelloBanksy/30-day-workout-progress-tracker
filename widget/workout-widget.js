@@ -1,0 +1,278 @@
+// 30-Day Workout Tracker — Home Screen widget for the Scriptable app (iOS).
+//
+// Setup:
+//   1. Install "Scriptable" from the App Store.
+//   2. Create a new script, paste this whole file in, and set BASE_URL below.
+//   3. Run the script once in the app and pick your name.
+//   4. Add a Scriptable widget to your Home Screen (small or medium), long-press it,
+//      choose "Edit Widget", and select this script.
+//
+// To show someone else, or skip step 3, type a participant's name into the
+// widget's "Parameter" field.
+
+const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
+
+const DAYS = 30
+const STORE_KEY = "workout-widget-participant"
+const REFRESH_MINUTES = 15
+
+const C = {
+  bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
+  text: Color.dynamic(new Color("#0a0a0a"), new Color("#fafafa")),
+  muted: Color.dynamic(new Color("#737373"), new Color("#a3a3a3")),
+  empty: Color.dynamic(new Color("#e5e5e5"), new Color("#3a3a3c")),
+  future: Color.dynamic(new Color("#f5f5f5"), new Color("#2c2c2e")),
+}
+
+// ---------- data ----------
+
+function cachePath() {
+  const fm = FileManager.local()
+  return fm.joinPath(fm.cacheDirectory(), "workout-widget.json")
+}
+
+/** Latest challenge from the server, falling back to the last copy that loaded. */
+async function loadChallenge() {
+  const fm = FileManager.local()
+  try {
+    const req = new Request(`${BASE_URL}/api/challenge`)
+    req.timeoutInterval = 10
+    const data = await req.loadJSON()
+    if (!data || !Array.isArray(data.participants)) throw new Error("Unexpected response")
+    fm.writeString(cachePath(), JSON.stringify(data))
+    return { data, stale: false }
+  } catch (e) {
+    if (fm.fileExists(cachePath())) return { data: JSON.parse(fm.readString(cachePath())), stale: true }
+    throw e
+  }
+}
+
+function parseDate(s) {
+  const [y, m, d] = s.split("-").map(Number)
+  return new Date(y, m - 1, d)
+}
+
+/** 0-based index of today within the challenge; negative before it starts, >= DAYS after it ends. */
+function todayIndex(startDate) {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((today.getTime() - parseDate(startDate).getTime()) / 86400000)
+}
+
+/** Consecutive completed days up to today; an unlogged today doesn't break it. */
+function currentStreak(done, today) {
+  const set = new Set(done)
+  let i = Math.min(today, DAYS - 1)
+  if (!set.has(i)) i -= 1
+  let streak = 0
+  while (i >= 0 && set.has(i)) {
+    streak += 1
+    i -= 1
+  }
+  return streak
+}
+
+function statusLine(today) {
+  if (today < 0) return `Starts in ${-today} day${today === -1 ? "" : "s"}`
+  if (today >= DAYS) return "Challenge complete"
+  return `Day ${today + 1} of ${DAYS}`
+}
+
+// ---------- choosing the participant ----------
+
+function findParticipant(data) {
+  const param = (args.widgetParameter || "").trim().toLowerCase()
+  if (param) return data.participants.find((p) => p.name.toLowerCase() === param) || null
+  if (Keychain.contains(STORE_KEY)) {
+    const saved = data.participants.find((p) => p.id === Keychain.get(STORE_KEY))
+    if (saved) return saved
+  }
+  return data.participants.length === 1 ? data.participants[0] : null
+}
+
+async function pickParticipant(data) {
+  if (data.participants.length === 0) return null
+  const alert = new Alert()
+  alert.title = "Which one is you?"
+  alert.message = "The widget will show this person's progress."
+  for (const p of data.participants) alert.addAction(p.name)
+  alert.addCancelAction("Cancel")
+  const index = await alert.presentSheet()
+  if (index < 0) return null
+  Keychain.set(STORE_KEY, data.participants[index].id)
+  return data.participants[index]
+}
+
+// ---------- drawing ----------
+
+function addText(stack, text, font, color, lines = 1) {
+  const t = stack.addText(String(text))
+  t.font = font
+  t.textColor = color
+  t.lineLimit = lines
+  t.minimumScaleFactor = 0.7
+  return t
+}
+
+/** 30 dots, 10 per row: filled = workout logged, ringed = today. */
+function addDotGrid(stack, done, today, color, dot = 9, gap = 3) {
+  const set = new Set(done)
+  const grid = stack.addStack()
+  grid.layoutVertically()
+  grid.spacing = gap
+  for (let row = 0; row < 3; row++) {
+    const line = grid.addStack()
+    line.layoutHorizontally()
+    line.spacing = gap
+    for (let col = 0; col < 10; col++) {
+      const i = row * 10 + col
+      const cell = line.addStack()
+      cell.size = new Size(dot, dot)
+      cell.cornerRadius = dot / 3
+      cell.backgroundColor = set.has(i) ? color : i > today ? C.future : C.empty
+      if (i === today) {
+        cell.borderWidth = 1.5
+        cell.borderColor = C.text
+      }
+    }
+  }
+}
+
+function addPersonal(stack, data, person, today, compact) {
+  const done = data.done[person.id] || []
+  const color = new Color(person.color)
+  const streak = currentStreak(done, today)
+  const active = today >= 0 && today < DAYS
+
+  addText(stack, person.name, Font.semiboldSystemFont(13), C.text)
+  addText(stack, statusLine(today), Font.systemFont(10), C.muted)
+  stack.addSpacer(compact ? 4 : 6)
+
+  const count = stack.addStack()
+  count.bottomAlignContent()
+  addText(count, done.length, Font.boldSystemFont(30), color)
+  addText(count, ` / ${DAYS}`, Font.mediumSystemFont(13), C.muted)
+  if (streak > 1) {
+    count.addSpacer()
+    addText(count, `🔥 ${streak}`, Font.mediumSystemFont(13), C.text)
+  }
+  stack.addSpacer(compact ? 4 : 6)
+
+  addDotGrid(stack, done, today, color)
+  stack.addSpacer()
+
+  if (active) {
+    const doneToday = done.includes(today)
+    addText(stack, doneToday ? "✓ Done today" : "○ Not logged today", Font.mediumSystemFont(11), doneToday ? color : C.muted)
+  }
+}
+
+function addLeaderboard(stack, data, person) {
+  addText(stack, data.title, Font.semiboldSystemFont(11), C.muted)
+  stack.addSpacer(6)
+  const ranked = [...data.participants]
+    .map((p) => ({ p, n: (data.done[p.id] || []).length }))
+    .sort((a, b) => b.n - a.n)
+  for (const { p, n } of ranked.slice(0, 4)) {
+    const row = stack.addStack()
+    row.centerAlignContent()
+    const dot = row.addStack()
+    dot.size = new Size(8, 8)
+    dot.cornerRadius = 4
+    dot.backgroundColor = new Color(p.color)
+    row.addSpacer(6)
+    const isMe = person && p.id === person.id
+    addText(row, p.name, isMe ? Font.semiboldSystemFont(12) : Font.systemFont(12), C.text)
+    row.addSpacer()
+    addText(row, n, Font.mediumSystemFont(12), C.muted)
+    stack.addSpacer(4)
+  }
+  stack.addSpacer()
+  if (person && person.goal) addText(stack, `Goal: ${person.goal}`, Font.systemFont(10), C.muted, 2)
+}
+
+function messageWidget(title, detail) {
+  const w = new ListWidget()
+  w.backgroundColor = C.bg
+  addText(w, title, Font.semiboldSystemFont(13), C.text, 2)
+  w.addSpacer(4)
+  addText(w, detail, Font.systemFont(11), C.muted, 4)
+  return w
+}
+
+function buildWidget(data, person, stale, family) {
+  const today = todayIndex(data.startDate)
+
+  // Lock Screen sizes: text only.
+  if (family === "accessoryCircular" || family === "accessoryInline" || family === "accessoryRectangular") {
+    const w = new ListWidget()
+    const n = person ? (data.done[person.id] || []).length : 0
+    if (family === "accessoryRectangular" && person) {
+      const doneToday = (data.done[person.id] || []).includes(today)
+      addText(w, person.name, Font.semiboldSystemFont(13), Color.white())
+      addText(w, `${n} / ${DAYS} workouts`, Font.systemFont(12), Color.white())
+      addText(w, doneToday ? "✓ Done today" : "○ Not logged today", Font.systemFont(12), Color.white())
+    } else {
+      addText(w, `${n}/${DAYS}`, Font.boldSystemFont(14), Color.white())
+    }
+    return w
+  }
+
+  if (!person) {
+    return messageWidget(
+      data.participants.length ? "Pick a participant" : "No participants yet",
+      data.participants.length
+        ? "Run the script in Scriptable to choose your name, or put a name in the widget's Parameter field."
+        : "Add someone in the tracker first.",
+    )
+  }
+
+  const w = new ListWidget()
+  w.backgroundColor = C.bg
+  w.setPadding(14, 14, 12, 14)
+
+  if (family === "small") {
+    addPersonal(w, data, person, today, true)
+  } else {
+    const columns = w.addStack()
+    columns.layoutHorizontally()
+    const left = columns.addStack()
+    left.layoutVertically()
+    left.size = new Size(130, 0)
+    addPersonal(left, data, person, today, false)
+    columns.addSpacer(16)
+    const right = columns.addStack()
+    right.layoutVertically()
+    addLeaderboard(right, data, person)
+  }
+
+  if (stale) {
+    w.addSpacer(2)
+    addText(w, "Offline — showing last update", Font.systemFont(8), C.muted)
+  }
+  return w
+}
+
+// ---------- run ----------
+
+let widget
+try {
+  const { data, stale } = await loadChallenge()
+  let person = findParticipant(data)
+  if (config.runsInApp && !(args.widgetParameter || "").trim()) person = (await pickParticipant(data)) || person
+  widget = buildWidget(data, person, stale, config.widgetFamily || "medium")
+} catch (e) {
+  widget = messageWidget("Can't reach the tracker", `Check BASE_URL at the top of the script. (${e.message || e})`)
+}
+
+widget.url = BASE_URL
+widget.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
+
+if (config.runsInWidget) {
+  Script.setWidget(widget)
+} else if (config.widgetFamily === "small") {
+  await widget.presentSmall()
+} else {
+  await widget.presentMedium()
+}
+Script.complete()
