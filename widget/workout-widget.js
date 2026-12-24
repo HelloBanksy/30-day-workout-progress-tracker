@@ -21,6 +21,7 @@ const DAYS = 30
 const STORE_KEY = "workout-widget-participant"
 const REFRESH_MINUTES = 15
 const TIMEOUT_SECONDS = 30
+const LEFT_WIDTH = 150 // width of the personal column in the medium widget
 
 const C = {
   bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
@@ -155,7 +156,7 @@ function addText(stack, text, font, color, lines = 1) {
 }
 
 /** 30 dots, 10 per row: filled = workout logged, ringed = today. */
-function addDotGrid(stack, done, today, color, dot = 9, gap = 3) {
+function addDotGrid(stack, done, today, color, dot, gap = 3) {
   const set = new Set(done)
   const grid = stack.addStack()
   grid.layoutVertically()
@@ -188,28 +189,33 @@ function addBigButton(stack, label, background, textColor, url) {
   button.addSpacer()
   const row = button.addStack()
   row.addSpacer()
-  addText(row, label, Font.boldSystemFont(15), textColor)
+  addText(row, label, Font.boldSystemFont(17), textColor)
   row.addSpacer()
   button.addSpacer()
 }
 
-function addPersonal(stack, data, person, today, stale) {
+/** `gridWidth` is the width available for the dot grid; leave it out to skip the grid (small widget). */
+function addPersonal(stack, data, person, today, stale, gridWidth) {
   const done = data.done[person.id] || []
   const color = new Color(person.color)
   const streak = currentStreak(done, today)
 
   const header = stack.addStack()
   header.centerAlignContent()
-  addText(header, person.name, Font.semiboldSystemFont(13), C.text)
+  addText(header, person.name, Font.boldSystemFont(17), C.text)
   header.addSpacer()
-  addText(header, `${done.length}/${DAYS}`, Font.semiboldSystemFont(13), color)
-  addText(stack, streak > 1 ? `${statusLine(today)} · 🔥 ${streak}` : statusLine(today), Font.systemFont(10), C.muted)
-  stack.addSpacer(6)
-  addDotGrid(stack, done, today, color)
+  addText(header, `${done.length}/${DAYS}`, Font.boldSystemFont(17), color)
+  if (streak > 1) addText(stack, `🔥 ${streak}-day streak`, Font.mediumSystemFont(12), C.muted)
   stack.addSpacer(8)
+  if (gridWidth) {
+    const gap = 3
+    addDotGrid(stack, done, today, color, Math.floor((gridWidth - 9 * gap) / 10), gap)
+    stack.addSpacer(8)
+  }
 
+  // The big block always fills the rest: a button while today is open, a status otherwise.
   if (today < 0 || today >= DAYS) {
-    stack.addSpacer()
+    addBigButton(stack, statusLine(today), C.future, C.muted, null)
   } else if (done.includes(today)) {
     addBigButton(stack, "✓ Done today", new Color(person.color, 0.15), color, null)
   } else if (stale) {
@@ -219,28 +225,30 @@ function addPersonal(stack, data, person, today, stale) {
   }
 }
 
-function addLeaderboard(stack, data, person) {
-  addText(stack, data.title, Font.semiboldSystemFont(11), C.muted)
+function addLeaderboard(stack, data, person, today) {
+  const active = today >= 0 && today < DAYS
+  addText(stack, active ? statusLine(today) : data.title, Font.semiboldSystemFont(13), C.muted)
   stack.addSpacer(6)
+  const showGoal = Boolean(person && person.goal)
   const ranked = [...data.participants]
     .map((p) => ({ p, n: (data.done[p.id] || []).length }))
     .sort((a, b) => b.n - a.n)
-  for (const { p, n } of ranked.slice(0, 4)) {
+  for (const { p, n } of ranked.slice(0, showGoal ? 3 : 4)) {
     const row = stack.addStack()
     row.centerAlignContent()
     const dot = row.addStack()
-    dot.size = new Size(8, 8)
-    dot.cornerRadius = 4
+    dot.size = new Size(10, 10)
+    dot.cornerRadius = 5
     dot.backgroundColor = new Color(p.color)
-    row.addSpacer(6)
+    row.addSpacer(7)
     const isMe = person && p.id === person.id
-    addText(row, p.name, isMe ? Font.semiboldSystemFont(12) : Font.systemFont(12), C.text)
+    addText(row, p.name, isMe ? Font.boldSystemFont(15) : Font.systemFont(15), C.text)
     row.addSpacer()
-    addText(row, n, Font.mediumSystemFont(12), C.muted)
-    stack.addSpacer(4)
+    addText(row, n, Font.semiboldSystemFont(15), C.muted)
+    stack.addSpacer(5)
   }
   stack.addSpacer()
-  if (person && person.goal) addText(stack, `Goal: ${person.goal}`, Font.systemFont(10), C.muted, 2)
+  if (showGoal) addText(stack, `Goal: ${person.goal}`, Font.systemFont(12), C.muted, 1)
 }
 
 function messageWidget(title, detail) {
@@ -284,19 +292,19 @@ function buildWidget(data, person, stale, family) {
   w.setPadding(12, 12, 12, 12)
 
   if (family === "small") {
-    addPersonal(w, data, person, today, stale)
+    addPersonal(w, data, person, today, stale, null)
     if (!stale && canLogToday(data, person, today)) w.url = logUrl(person)
   } else {
     const columns = w.addStack()
     columns.layoutHorizontally()
     const left = columns.addStack()
     left.layoutVertically()
-    left.size = new Size(130, 0)
-    addPersonal(left, data, person, today, stale)
-    columns.addSpacer(16)
+    left.size = new Size(LEFT_WIDTH, 0)
+    addPersonal(left, data, person, today, stale, LEFT_WIDTH)
+    columns.addSpacer(14)
     const right = columns.addStack()
     right.layoutVertically()
-    addLeaderboard(right, data, person)
+    addLeaderboard(right, data, person, today)
   }
 
   if (stale) {
