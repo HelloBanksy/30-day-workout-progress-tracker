@@ -62,8 +62,8 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 `widget/workout-widget.js` is a Home Screen widget for the free
 [Scriptable](https://scriptable.app) app. It asks one participant "Did you do your
 workout today?" with ✓ and ✕ buttons, above their totals: workouts, streak, share of
-days so far and rank, and a line with the other participants' totals and who has
-logged today. The large size adds the 30-day grid and a leaderboard; the
+days so far and rank. Beside it, a list of the other participants shows whether
+each has logged today and how they're doing overall. The large size adds the 30-day grid and a leaderboard; the
 small size has a single tap target, which answers ✓.
 
 1. Install Scriptable, create a new script and paste the file in.

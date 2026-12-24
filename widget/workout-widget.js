@@ -14,8 +14,9 @@
 // a row of totals. iOS only lets a Scriptable widget open something when tapped,
 // so answering briefly opens Scriptable, saves the answer and returns to the Home
 // Screen. The small size has room for one tap target only: tapping it answers ✓.
-// The bottom line shows the other participants: their totals, and a ✓ for those who
-// have logged today. The large size adds the 30-day grid and a full leaderboard.
+// The right side shows the other participants: whether each has logged today (✓ or
+// ○) and how they're doing overall. The large size adds the 30-day grid and a full
+// leaderboard.
 
 const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
 
@@ -209,7 +210,7 @@ function addBlock(stack, label, background, textColor, url, height) {
 }
 
 /** The question and its ✓ / ✕ buttons, or the challenge status when there is no "today" to answer. */
-function addQuestion(stack, data, person, today, stale, { single = false, height } = {}) {
+function addQuestion(stack, data, person, today, stale, { single = false, lines = 1, height } = {}) {
   if (today < 0 || today >= DAYS) {
     addText(stack, data.title, Font.boldSystemFont(15), C.text)
     stack.addSpacer(8)
@@ -219,7 +220,7 @@ function addQuestion(stack, data, person, today, stale, { single = false, height
   const done = (data.done[person.id] || []).includes(today)
   const skipped = !done && saidNoToday(data, person, today)
   const title = done ? "Workout done today 💪" : skipped ? "No workout today" : "Did you do your workout today?"
-  addText(stack, title, Font.boldSystemFont(15), C.text, single ? 2 : 1)
+  addText(stack, title, Font.boldSystemFont(15), C.text, single ? 2 : lines)
   stack.addSpacer(8)
 
   if (stale) {
@@ -250,43 +251,57 @@ function addStat(row, value, label) {
   addText(col, label, Font.systemFont(10), C.muted)
 }
 
-function addStats(stack, sum) {
+/** `compact` leaves out the share-of-days figure, for the narrow column of the medium widget. */
+function addStats(stack, sum, compact = false) {
   const row = stack.addStack()
   row.layoutHorizontally()
   addStat(row, `${sum.mine}/${DAYS}`, "workouts")
   row.addSpacer()
   addStat(row, `🔥 ${sum.streak}`, "day streak")
   row.addSpacer()
-  addStat(row, `${sum.rate}%`, "of days so far")
-  row.addSpacer()
+  if (!compact) {
+    addStat(row, `${sum.rate}%`, "of days so far")
+    row.addSpacer()
+  }
   addStat(row, `#${sum.rank}`, `of ${sum.people}`)
 }
 
-/** One line about everyone else: each person's total, with a ✓ if they have logged today. */
-function addOthers(stack, data, person, today) {
+/** ✓ if this person has logged today, an empty circle if not yet. Nothing outside the challenge dates. */
+function addTodayMark(row, days, today) {
+  if (today < 0 || today >= DAYS) return
+  if (days.includes(today)) addText(row, "✓", Font.boldSystemFont(14), new Color(YES))
+  else addText(row, "○", Font.systemFont(13), C.muted)
+}
+
+/** Everyone else, best first: whether they've logged today, and how they're doing overall. */
+function addOthers(stack, data, person, today, max) {
   const others = data.participants
     .filter((p) => p.id !== person.id)
     .map((p) => ({ p, days: data.done[p.id] || [] }))
     .sort((a, b) => b.days.length - a.days.length)
-  if (others.length === 0) return
-  const max = 3
-  const row = stack.addStack()
-  row.centerAlignContent()
-  row.spacing = 4
-  others.slice(0, max).forEach(({ p, days }, i) => {
-    if (i > 0) row.addSpacer(6)
+  const head = stack.addStack()
+  addText(head, others.length > max ? `Top ${max} of ${others.length} others` : "Others", Font.semiboldSystemFont(11), C.muted)
+  head.addSpacer()
+  if (today >= 0 && today < DAYS) addText(head, "today", Font.semiboldSystemFont(11), C.muted)
+  stack.addSpacer(4)
+  for (const { p, days } of others.slice(0, max)) {
+    const row = stack.addStack()
+    row.centerAlignContent()
     const dot = row.addStack()
-    dot.size = new Size(8, 8)
-    dot.cornerRadius = 4
+    dot.size = new Size(9, 9)
+    dot.cornerRadius = 4.5
     dot.backgroundColor = new Color(p.color)
-    addText(row, `${p.name} ${days.length}`, Font.mediumSystemFont(12), C.text)
-    if (days.includes(today)) addText(row, "✓", Font.boldSystemFont(12), new Color(YES))
-  })
-  if (others.length > max) {
     row.addSpacer(6)
-    addText(row, `+${others.length - max}`, Font.mediumSystemFont(12), C.muted)
+    addText(row, p.name, Font.semiboldSystemFont(13), C.text)
+    row.addSpacer()
+    addTodayMark(row, days, today)
+    const detail = stack.addStack()
+    detail.addSpacer(15)
+    const streak = currentStreak(days, today)
+    addText(detail, streak > 1 ? `${days.length}/${DAYS} · 🔥 ${streak}` : `${days.length}/${DAYS}`, Font.systemFont(10), C.muted)
+    stack.addSpacer(3)
   }
-  row.addSpacer()
+  stack.addSpacer()
 }
 
 /** 30 squares, 10 per row: filled = workout logged, ringed = today. */
@@ -319,7 +334,7 @@ function addLeaderboard(stack, data, person, sum, today) {
   const head = stack.addStack()
   addText(head, "Leaderboard", Font.semiboldSystemFont(12), C.muted)
   head.addSpacer()
-  addText(head, `Team ${sum.teamRate}%`, Font.semiboldSystemFont(12), C.muted)
+  addText(head, today >= 0 && today < DAYS ? `Team ${sum.teamRate}% · today` : `Team ${sum.teamRate}%`, Font.semiboldSystemFont(12), C.muted)
   stack.addSpacer(5)
   const ranked = [...data.participants]
     .map((p) => ({ p, n: (data.done[p.id] || []).length }))
@@ -334,11 +349,15 @@ function addLeaderboard(stack, data, person, sum, today) {
     row.addSpacer(7)
     addText(row, p.name, p.id === person.id ? Font.boldSystemFont(14) : Font.systemFont(14), C.text)
     row.addSpacer()
-    if ((data.done[p.id] || []).includes(today)) {
-      addText(row, "✓ today", Font.semiboldSystemFont(11), new Color(YES))
-      row.addSpacer(8)
+    const days = data.done[p.id] || []
+    const streak = currentStreak(days, today)
+    if (streak > 1) {
+      addText(row, `🔥 ${streak}`, Font.systemFont(11), C.muted)
+      row.addSpacer(10)
     }
-    addText(row, n, Font.semiboldSystemFont(14), C.muted)
+    addText(row, `${n}/${DAYS}`, Font.semiboldSystemFont(13), C.muted)
+    row.addSpacer(10)
+    addTodayMark(row, days, today)
     stack.addSpacer(3)
   }
 }
@@ -401,11 +420,25 @@ function buildWidget(data, person, stale, family) {
     w.addSpacer()
     if (person.goal) addText(w, `Goal: ${person.goal}`, Font.systemFont(11), C.muted)
   } else {
-    addQuestion(w, data, person, today, stale)
-    w.addSpacer(8)
-    addStats(w, sum)
-    w.addSpacer(6)
-    addOthers(w, data, person, today)
+    if (data.participants.length > 1) {
+      // Left: your question and totals. Right: everyone else.
+      const columns = w.addStack()
+      columns.layoutHorizontally()
+      const left = columns.addStack()
+      left.layoutVertically()
+      left.size = new Size(172, 0)
+      addQuestion(left, data, person, today, stale, { lines: 2 })
+      left.addSpacer(8)
+      addStats(left, sum, true)
+      columns.addSpacer(14)
+      const right = columns.addStack()
+      right.layoutVertically()
+      addOthers(right, data, person, today, 3)
+    } else {
+      addQuestion(w, data, person, today, stale)
+      w.addSpacer(8)
+      addStats(w, sum)
+    }
   }
 
   if (stale) addText(w, "Offline — showing last update", Font.systemFont(8), C.muted)
