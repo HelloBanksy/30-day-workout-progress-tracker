@@ -33,6 +33,28 @@ npm start        # serve the app and the API on one port
 One deployment holds one shared challenge. There are no accounts: anyone with the
 link can add participants and tick days, so share it only with the group.
 
+## Deploying with Coolify
+
+The repository includes a `Dockerfile`, so Coolify can build and run it directly.
+
+1. In Coolify, add a new resource from this Git repository (branch `main`).
+2. Set the build pack to **Dockerfile**.
+3. Set the exposed port to **3000**.
+4. Under **Persistent Storage**, add a volume mount with destination path `/data`.
+   Without it the database is wiped on every redeploy.
+5. Set a domain and deploy.
+
+No environment variables are needed: the image already sets `PORT=3000` and
+`DATA_DIR=/data`. The image has a built-in health check on `/api/health`. Keep it to a
+single instance, since the data is one SQLite file.
+
+To try the image locally:
+
+```sh
+docker build -t workout-tracker .
+docker run -p 3000:3000 -v workout-data:/data workout-tracker
+```
+
 ## API
 
 | Method | Path | Body |

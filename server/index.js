@@ -72,6 +72,10 @@ function isValidDate(s) {
 const app = express()
 app.use(express.json({ limit: '10kb' }))
 
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true })
+})
+
 app.get('/api/challenge', (_req, res) => {
   res.json(readChallenge())
 })
@@ -146,4 +150,16 @@ if (existsSync(dist)) {
 }
 
 const port = Number(process.env.PORT ?? 3001)
-app.listen(port, () => console.log(`Workout tracker listening on http://localhost:${port}`))
+const server = app.listen(port, () => console.log(`Workout tracker listening on http://localhost:${port}`))
+
+// Stop promptly when the container is told to, so redeploys don't wait for a kill timeout.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    for (const res of streams) res.end()
+    server.close(() => {
+      db.close()
+      process.exit(0)
+    })
+    server.closeIdleConnections()
+  })
+}
