@@ -27,15 +27,23 @@ const REFRESH_MINUTES = 15
 const TIMEOUT_SECONDS = 30
 const SKIP_KEY = "workout-widget-skipped"
 
+// iOS system colours, with their dark-mode counterparts.
+const dyn = (light, dark, lightAlpha = 1, darkAlpha = 1) =>
+  Color.dynamic(new Color(light, lightAlpha), new Color(dark, darkAlpha))
 const C = {
-  bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
-  text: Color.dynamic(new Color("#0a0a0a"), new Color("#fafafa")),
-  muted: Color.dynamic(new Color("#737373"), new Color("#a3a3a3")),
-  empty: Color.dynamic(new Color("#e5e5e5"), new Color("#3a3a3c")),
-  future: Color.dynamic(new Color("#f5f5f5"), new Color("#2c2c2e")),
+  bg: dyn("#ffffff", "#1c1c1e"), // system background
+  text: dyn("#000000", "#ffffff"), // label
+  muted: dyn("#3c3c43", "#ebebf5", 0.6, 0.6), // secondary label
+  faint: dyn("#3c3c43", "#ebebf5", 0.3, 0.3), // tertiary label
+  fill: dyn("#767680", "#767680", 0.12, 0.24), // tertiary fill
+  empty: dyn("#787880", "#787880", 0.2, 0.36), // secondary fill
+  green: dyn("#34c759", "#30d158"),
+  greenTint: dyn("#34c759", "#30d158", 0.18, 0.24),
+  red: dyn("#ff3b30", "#ff453a"),
+  redTint: dyn("#ff3b30", "#ff453a", 0.15, 0.22),
+  orange: dyn("#ff9500", "#ff9f0a"),
 }
-const YES = "#16a34a"
-const NO = "#dc2626"
+const PADDING = 16 // the standard iOS widget margin
 
 // ---------- data ----------
 
@@ -184,94 +192,132 @@ async function pickParticipant(data) {
 }
 
 // ---------- drawing ----------
+// Type sizes follow the iOS text styles: 15 subheadline, 13 footnote, 11 caption (the smallest allowed).
 
 function addText(stack, text, font, color, lines = 1) {
   const t = stack.addText(String(text))
   t.font = font
   t.textColor = color
   t.lineLimit = lines
-  t.minimumScaleFactor = 0.7
+  t.minimumScaleFactor = 0.75
   return t
 }
 
-/** A block with centred text. Give `height` for a fixed height; leave it out to fill what's left. */
-function addBlock(stack, label, background, textColor, url, height) {
+/** An SF Symbol, drawn at `size` points in `color`. */
+function addSymbol(stack, name, size, color, weight = "semibold") {
+  const symbol = SFSymbol.named(name)
+  symbol.applyFont(weight === "bold" ? Font.boldSystemFont(size) : Font.semiboldSystemFont(size))
+  const image = stack.addImage(symbol.image)
+  image.imageSize = new Size(size, size)
+  image.tintColor = color
+  return image
+}
+
+/** A rounded block with a centred label. Give `height` for a fixed height; leave it out to fill what's left. */
+function addBlock(stack, { label, symbol, background, color, url, height }) {
   const block = stack.addStack()
   block.layoutVertically()
   block.backgroundColor = background
-  block.cornerRadius = 12
+  block.cornerRadius = 14
   if (url) block.url = url
   if (height) block.size = new Size(0, height)
   block.addSpacer()
   const row = block.addStack()
+  row.centerAlignContent()
   row.addSpacer()
-  addText(row, label, Font.boldSystemFont(18), textColor)
+  if (symbol) {
+    addSymbol(row, symbol, 15, color, "bold")
+    row.addSpacer(5)
+  }
+  addText(row, label, Font.semiboldSystemFont(17), color)
   row.addSpacer()
   block.addSpacer()
 }
 
-/** The question and its ✓ / ✕ buttons, or the challenge status when there is no "today" to answer. */
+/** The question and its Yes / No buttons, or the challenge status when there is no "today" to answer. */
 function addQuestion(stack, data, person, today, stale, { single = false, lines = 1, height } = {}) {
   if (today < 0 || today >= DAYS) {
-    addText(stack, data.title, Font.boldSystemFont(15), C.text)
+    addText(stack, data.title, Font.semiboldSystemFont(15), C.text, single ? 2 : lines)
     stack.addSpacer(8)
-    addBlock(stack, statusLine(today), C.future, C.muted, null, height)
+    addBlock(stack, { label: statusLine(today), background: C.fill, color: C.muted, height })
     return
   }
   const done = (data.done[person.id] || []).includes(today)
   const skipped = !done && saidNoToday(data, person, today)
-  const title = done ? "Workout done today 💪" : skipped ? "No workout today" : "Did you do your workout today?"
-  addText(stack, title, Font.boldSystemFont(15), C.text, single ? 2 : lines)
+  const title = done ? "Workout done today" : skipped ? "No workout today" : "Did you do your workout today?"
+  addText(stack, title, Font.semiboldSystemFont(15), C.text, single ? 2 : lines)
   stack.addSpacer(8)
 
   if (stale) {
-    addBlock(stack, "Offline", C.empty, C.muted, null, height)
+    addBlock(stack, { label: "Offline", symbol: "wifi.slash", background: C.fill, color: C.muted, height })
     return
   }
+  // The chosen answer is filled; the other stays tinted and can still be tapped to change it.
   const yes = (parent) =>
-    done
-      ? addBlock(parent, "✓ Yes", new Color(YES), Color.white(), null, height)
-      : addBlock(parent, "✓ Yes", new Color(YES, 0.16), new Color(YES), answerUrl(person, "yes"), height)
+    addBlock(parent, {
+      label: "Yes",
+      symbol: "checkmark",
+      background: done ? C.green : C.greenTint,
+      color: done ? Color.white() : C.green,
+      url: done ? null : answerUrl(person, "yes"),
+      height,
+    })
   if (single) {
-    // Small widgets have one tap target (the whole widget), so there is no ✕.
+    // Small widgets have one tap target (the whole widget), so there is no "No".
     yes(stack)
     return
   }
   const buttons = stack.addStack()
   buttons.layoutHorizontally()
-  buttons.spacing = 10
+  buttons.spacing = 8
   yes(buttons)
-  if (skipped) addBlock(buttons, "✕ No", new Color(NO), Color.white(), null, height)
-  else addBlock(buttons, "✕ No", new Color(NO, 0.14), new Color(NO), answerUrl(person, "no"), height)
+  addBlock(buttons, {
+    label: "No",
+    symbol: "xmark",
+    background: skipped ? C.red : C.redTint,
+    color: skipped ? Color.white() : C.red,
+    url: skipped ? null : answerUrl(person, "no"),
+    height,
+  })
 }
 
-function addStat(row, value, label) {
+/** A flame and a number, for streaks. */
+function addStreak(stack, streak, font, size, color) {
+  addSymbol(stack, "flame.fill", size, C.orange)
+  stack.addSpacer(2)
+  addText(stack, streak, font, color)
+}
+
+function addStat(row, label, draw) {
   const col = row.addStack()
   col.layoutVertically()
-  addText(col, value, Font.boldSystemFont(17), C.text)
-  addText(col, label, Font.systemFont(10), C.muted)
+  const value = col.addStack()
+  value.centerAlignContent()
+  draw(value)
+  addText(col, label, Font.systemFont(11), C.muted)
 }
 
 /** `compact` leaves out the share-of-days figure, for the narrow column of the medium widget. */
 function addStats(stack, sum, compact = false) {
+  const number = Font.boldRoundedSystemFont(17)
   const row = stack.addStack()
   row.layoutHorizontally()
-  addStat(row, `${sum.mine}/${DAYS}`, "workouts")
+  addStat(row, "workouts", (v) => addText(v, `${sum.mine}/${DAYS}`, number, C.text))
   row.addSpacer()
-  addStat(row, `🔥 ${sum.streak}`, "day streak")
+  addStat(row, "day streak", (v) => addStreak(v, sum.streak, number, 15, C.text))
   row.addSpacer()
   if (!compact) {
-    addStat(row, `${sum.rate}%`, "of days so far")
+    addStat(row, "of days so far", (v) => addText(v, `${sum.rate}%`, number, C.text))
     row.addSpacer()
   }
-  addStat(row, `#${sum.rank}`, `of ${sum.people}`)
+  addStat(row, `of ${sum.people}`, (v) => addText(v, `#${sum.rank}`, number, C.text))
 }
 
-/** ✓ if this person has logged today, an empty circle if not yet. Nothing outside the challenge dates. */
+/** A filled green tick if this person has logged today, an empty circle if not yet. Nothing outside the challenge dates. */
 function addTodayMark(row, days, today) {
   if (today < 0 || today >= DAYS) return
-  if (days.includes(today)) addText(row, "✓", Font.boldSystemFont(14), new Color(YES))
-  else addText(row, "○", Font.systemFont(13), C.muted)
+  if (days.includes(today)) addSymbol(row, "checkmark.circle.fill", 15, C.green)
+  else addSymbol(row, "circle", 15, C.faint)
 }
 
 /** Everyone, best first, each with their place (ties share a place). */
@@ -303,6 +349,13 @@ function loggedToday(data, today) {
   return data.participants.filter((p) => (data.done[p.id] || []).includes(today)).length
 }
 
+function addColorDot(row, hex, size) {
+  const dot = row.addStack()
+  dot.size = new Size(size, size)
+  dot.cornerRadius = size / 2
+  dot.backgroundColor = new Color(hex)
+}
+
 /**
  * The other participants: whether each has logged today, and how they're doing overall.
  * Small groups are listed in full; bigger ones get a count for today plus the leader
@@ -312,39 +365,32 @@ function addOthers(stack, data, person, today, max) {
   const active = today >= 0 && today < DAYS
   const ranked = rankAll(data)
   const everyoneFits = ranked.length - 1 <= max
-  const rows = pickRows(ranked, person.id, max, false)
+  const caption = Font.systemFont(11)
 
-  const head = stack.addStack()
-  if (everyoneFits) {
-    addText(head, "Others", Font.semiboldSystemFont(11), C.muted)
-    head.addSpacer()
-    if (active) addText(head, "today", Font.semiboldSystemFont(11), C.muted)
-  } else if (active) {
-    addText(head, `${loggedToday(data, today)} of ${ranked.length} logged today`, Font.semiboldSystemFont(11), C.muted)
-  } else {
-    addText(head, `${ranked.length} participants`, Font.semiboldSystemFont(11), C.muted)
-  }
-  stack.addSpacer(4)
+  let heading = "Others"
+  if (!everyoneFits) heading = active ? `${loggedToday(data, today)} of ${ranked.length} done today` : `${ranked.length} participants`
+  addText(stack, heading.toUpperCase(), Font.semiboldSystemFont(11), C.muted)
+  stack.addSpacer(5)
 
-  for (const { p, days, rank } of rows) {
+  for (const { p, days, rank } of pickRows(ranked, person.id, max, false)) {
     const row = stack.addStack()
     row.centerAlignContent()
-    const dot = row.addStack()
-    dot.size = new Size(9, 9)
-    dot.cornerRadius = 4.5
-    dot.backgroundColor = new Color(p.color)
+    addColorDot(row, p.color, 8)
     row.addSpacer(6)
     addText(row, p.name, Font.semiboldSystemFont(13), C.text)
     row.addSpacer()
     addTodayMark(row, days, today)
+
     const detail = stack.addStack()
-    detail.addSpacer(15)
+    detail.centerAlignContent()
+    detail.addSpacer(14)
+    addText(detail, everyoneFits ? `${days.length}/${DAYS}` : `#${rank} · ${days.length}/${DAYS}`, caption, C.muted)
     const streak = currentStreak(days, today)
-    const parts = [`${days.length}/${DAYS}`]
-    if (!everyoneFits) parts.unshift(`#${rank}`)
-    if (streak > 1) parts.push(`🔥 ${streak}`)
-    addText(detail, parts.join(" · "), Font.systemFont(10), C.muted)
-    stack.addSpacer(3)
+    if (streak > 1) {
+      detail.addSpacer(6)
+      addStreak(detail, streak, caption, 10, C.muted)
+    }
+    stack.addSpacer(4)
   }
   stack.addSpacer()
 }
@@ -366,8 +412,8 @@ function addDotGrid(stack, done, today, color, width) {
       const i = r * perRow + col
       const cell = line.addStack()
       cell.size = new Size(dot, dot)
-      cell.cornerRadius = dot / 4
-      cell.backgroundColor = set.has(i) ? color : i > today ? C.future : C.empty
+      cell.cornerRadius = dot / 3.5
+      cell.backgroundColor = set.has(i) ? color : i > today ? C.fill : C.empty
       if (i === today) {
         cell.borderWidth = 2
         cell.borderColor = C.text
@@ -380,40 +426,38 @@ function addLeaderboard(stack, data, person, sum, today) {
   const active = today >= 0 && today < DAYS
   const ranked = rankAll(data)
   const head = stack.addStack()
-  addText(head, `Leaderboard · team ${sum.teamRate}%`, Font.semiboldSystemFont(12), C.muted)
+  addText(head, `LEADERBOARD · TEAM ${sum.teamRate}%`, Font.semiboldSystemFont(11), C.muted)
   head.addSpacer()
-  if (active) addText(head, `${loggedToday(data, today)}/${ranked.length} today`, Font.semiboldSystemFont(12), C.muted)
-  stack.addSpacer(5)
+  if (active) addText(head, `${loggedToday(data, today)}/${ranked.length} TODAY`, Font.semiboldSystemFont(11), C.muted)
+  stack.addSpacer(6)
   for (const { p, days, rank } of pickRows(ranked, person.id, 5, true)) {
     const row = stack.addStack()
     row.centerAlignContent()
     const place = row.addStack()
     place.size = new Size(20, 0)
-    addText(place, rank, Font.semiboldSystemFont(12), C.muted)
+    addText(place, rank, Font.semiboldSystemFont(13), C.muted)
     place.addSpacer()
-    const dot = row.addStack()
-    dot.size = new Size(10, 10)
-    dot.cornerRadius = 5
-    dot.backgroundColor = new Color(p.color)
+    addColorDot(row, p.color, 9)
     row.addSpacer(7)
-    addText(row, p.name, p.id === person.id ? Font.boldSystemFont(14) : Font.systemFont(14), C.text)
+    addText(row, p.name, p.id === person.id ? Font.semiboldSystemFont(15) : Font.systemFont(15), C.text)
     row.addSpacer()
     const streak = currentStreak(days, today)
     if (streak > 1) {
-      addText(row, `🔥 ${streak}`, Font.systemFont(11), C.muted)
+      addStreak(row, streak, Font.systemFont(11), 10, C.muted)
       row.addSpacer(10)
     }
     addText(row, `${days.length}/${DAYS}`, Font.semiboldSystemFont(13), C.muted)
     row.addSpacer(10)
     addTodayMark(row, days, today)
-    stack.addSpacer(3)
+    stack.addSpacer(4)
   }
 }
 
 function messageWidget(title, detail) {
   const w = new ListWidget()
   w.backgroundColor = C.bg
-  addText(w, title, Font.semiboldSystemFont(13), C.text, 2)
+  w.setPadding(PADDING, PADDING, PADDING, PADDING)
+  addText(w, title, Font.semiboldSystemFont(15), C.text, 2)
   w.addSpacer(4)
   addText(w, detail, Font.systemFont(11), C.muted, 4)
   return w
@@ -450,46 +494,51 @@ function buildWidget(data, person, stale, family) {
   const canAnswer = !stale && today >= 0 && today < DAYS
   const w = new ListWidget()
   w.backgroundColor = C.bg
-  w.setPadding(12, 14, 12, 14)
+  w.setPadding(PADDING, PADDING, PADDING, PADDING)
 
   if (family === "small") {
     addQuestion(w, data, person, today, stale, { single: true })
-    w.addSpacer(6)
-    addText(w, `${sum.mine}/${DAYS} · 🔥 ${sum.streak} · #${sum.rank}`, Font.semiboldSystemFont(12), C.muted)
+    w.addSpacer(8)
+    const footer = w.addStack()
+    footer.centerAlignContent()
+    const caption = Font.semiboldSystemFont(12)
+    addText(footer, `${sum.mine}/${DAYS}`, caption, C.muted)
+    footer.addSpacer(8)
+    addStreak(footer, sum.streak, caption, 11, C.muted)
+    footer.addSpacer()
+    addText(footer, `#${sum.rank}`, caption, C.muted)
     if (canAnswer && !(data.done[person.id] || []).includes(today)) w.url = answerUrl(person, "yes")
   } else if (family === "large") {
-    // Heights here add up to about 295pt, which fits the large widget on current iPhones.
-    addQuestion(w, data, person, today, stale, { height: 52 })
-    w.addSpacer(10)
+    // Heights here add up to about 290pt, which fits the large widget on current iPhones.
+    addQuestion(w, data, person, today, stale, { height: 50 })
+    w.addSpacer(12)
     addStats(w, sum)
-    w.addSpacer(10)
-    addDotGrid(w, data.done[person.id] || [], today, new Color(person.color), 284)
-    w.addSpacer(10)
+    w.addSpacer(12)
+    addDotGrid(w, data.done[person.id] || [], today, new Color(person.color), 260)
+    w.addSpacer(12)
     addLeaderboard(w, data, person, sum, today)
     w.addSpacer()
+  } else if (data.participants.length > 1) {
+    // Left: your question and totals. Right: everyone else.
+    const columns = w.addStack()
+    columns.layoutHorizontally()
+    const left = columns.addStack()
+    left.layoutVertically()
+    left.size = new Size(158, 0)
+    addQuestion(left, data, person, today, stale, { lines: 2 })
+    left.addSpacer(8)
+    addStats(left, sum, true)
+    columns.addSpacer(16)
+    const right = columns.addStack()
+    right.layoutVertically()
+    addOthers(right, data, person, today, 3)
   } else {
-    if (data.participants.length > 1) {
-      // Left: your question and totals. Right: everyone else.
-      const columns = w.addStack()
-      columns.layoutHorizontally()
-      const left = columns.addStack()
-      left.layoutVertically()
-      left.size = new Size(172, 0)
-      addQuestion(left, data, person, today, stale, { lines: 2 })
-      left.addSpacer(8)
-      addStats(left, sum, true)
-      columns.addSpacer(14)
-      const right = columns.addStack()
-      right.layoutVertically()
-      addOthers(right, data, person, today, 3)
-    } else {
-      addQuestion(w, data, person, today, stale)
-      w.addSpacer(8)
-      addStats(w, sum)
-    }
+    addQuestion(w, data, person, today, stale)
+    w.addSpacer(8)
+    addStats(w, sum)
   }
 
-  if (stale) addText(w, "Offline — showing last update", Font.systemFont(8), C.muted)
+  if (stale) addText(w, "Offline — showing last update", Font.systemFont(11), C.muted)
   return w
 }
 
