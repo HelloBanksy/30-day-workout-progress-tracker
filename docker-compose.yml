@@ -1,0 +1,14 @@
+# Used by Coolify (build pack: Docker Compose). No host ports are published here:
+# Coolify's proxy routes the domain to port 3000 inside the container.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "3000"
+    volumes:
+      - data:/data
+
+volumes:
+  # Holds the SQLite database; survives redeploys.
+  data:

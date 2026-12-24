@@ -1,0 +1,6 @@
+# Adds a published port for running on your own machine:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+services:
+  app:
+    ports:
+      - "3000:3000"

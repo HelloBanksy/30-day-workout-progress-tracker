@@ -35,24 +35,24 @@ link can add participants and tick days, so share it only with the group.
 
 ## Deploying with Coolify
 
-The repository includes a `Dockerfile`, so Coolify can build and run it directly.
+The repository includes a `Dockerfile` and a `docker-compose.yml`.
 
 1. In Coolify, add a new resource from this Git repository (branch `main`).
-2. Set the build pack to **Dockerfile**.
-3. Set the exposed port to **3000**.
-4. Under **Persistent Storage**, add a volume mount with destination path `/data`.
-   Without it the database is wiped on every redeploy.
-5. Set a domain and deploy.
+2. Set the build pack to **Docker Compose** (compose file: `docker-compose.yml`).
+3. On the `app` service, set your domain with port 3000, e.g. `https://workouts.example.com:3000`.
+4. Deploy.
 
-No environment variables are needed: the image already sets `PORT=3000` and
-`DATA_DIR=/data`. The image has a built-in health check on `/api/health`. Keep it to a
-single instance, since the data is one SQLite file.
+The compose file declares the `data` volume for the database, so it survives
+redeploys without any storage setup. No environment variables are needed. Keep it
+to a single instance, since the data is one SQLite file.
 
-To try the image locally:
+If you prefer the **Dockerfile** build pack instead: set the exposed port to 3000 and
+add a volume mount at `/data` under Persistent Storage.
+
+To run the same setup on your own machine, at http://localhost:3000:
 
 ```sh
-docker build -t workout-tracker .
-docker run -p 3000:3000 -v workout-data:/data workout-tracker
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
 ## API
