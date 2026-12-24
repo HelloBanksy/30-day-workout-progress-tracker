@@ -4,16 +4,17 @@
 //   1. Install "Scriptable" from the App Store.
 //   2. Create a new script, paste this whole file in, and set BASE_URL below.
 //   3. Run the script once in the app and pick your name.
-//   4. Add a Scriptable widget to your Home Screen (small or medium), long-press it,
-//      choose "Edit Widget", and select this script.
+//   4. Add a Scriptable widget to your Home Screen (medium works best), long-press
+//      it, choose "Edit Widget", and select this script.
 //
 // To show someone else, or skip step 3, type a participant's name into the
 // widget's "Parameter" field.
 //
-// Logging from the widget: while today isn't logged, the widget shows a big
-// "Log today" button (on the small size, a tap anywhere logs). iOS only lets a
-// Scriptable widget open something when tapped, so this briefly opens Scriptable,
-// logs the workout and returns to the Home Screen.
+// The widget asks "Did you do your workout today?" with a ✓ and a ✕ button, above
+// a row of totals. iOS only lets a Scriptable widget open something when tapped,
+// so answering briefly opens Scriptable, saves the answer and returns to the Home
+// Screen. The small size has room for one tap target only: tapping it answers ✓.
+// The large size adds the 30-day grid and a leaderboard.
 
 const BASE_URL = "https://your-tracker.example.com" // ← your tracker's address, no trailing slash
 
@@ -21,7 +22,7 @@ const DAYS = 30
 const STORE_KEY = "workout-widget-participant"
 const REFRESH_MINUTES = 15
 const TIMEOUT_SECONDS = 30
-const LEFT_WIDTH = 150 // width of the personal column in the medium widget
+const SKIP_KEY = "workout-widget-skipped"
 
 const C = {
   bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
@@ -30,6 +31,8 @@ const C = {
   empty: Color.dynamic(new Color("#e5e5e5"), new Color("#3a3a3c")),
   future: Color.dynamic(new Color("#f5f5f5"), new Color("#2c2c2e")),
 }
+const YES = "#16a34a"
+const NO = "#dc2626"
 
 // ---------- data ----------
 
@@ -38,11 +41,15 @@ function cachePath() {
   return fm.joinPath(fm.cacheDirectory(), "workout-widget.json")
 }
 
+function isChallenge(data) {
+  return Boolean(data) && Array.isArray(data.participants)
+}
+
 async function fetchChallenge() {
   const req = new Request(`${BASE_URL}/api/challenge`)
   req.timeoutInterval = TIMEOUT_SECONDS
   const data = await req.loadJSON()
-  if (!data || !Array.isArray(data.participants)) throw new Error("The address answered, but not with tracker data")
+  if (!isChallenge(data)) throw new Error("The address answered, but not with tracker data")
   return data
 }
 
@@ -63,29 +70,6 @@ async function loadChallenge() {
     if (fm.fileExists(cachePath())) return { data: JSON.parse(fm.readString(cachePath())), stale: true }
     throw e
   }
-}
-
-async function logToday(data, person) {
-  const today = todayIndex(data.startDate)
-  if (today < 0 || today >= DAYS) return data
-  const req = new Request(`${BASE_URL}/api/participants/${person.id}/days/${today}`)
-  req.method = "PUT"
-  req.headers = { "Content-Type": "application/json" }
-  req.body = JSON.stringify({ done: true })
-  req.timeoutInterval = TIMEOUT_SECONDS
-  const updated = await req.loadJSON()
-  if (!updated || !Array.isArray(updated.participants)) throw new Error((updated && updated.error) || "Could not log the workout")
-  FileManager.local().writeString(cachePath(), JSON.stringify(updated))
-  return updated
-}
-
-/** Opens Scriptable and runs this script to log today's workout for one participant. */
-function logUrl(person) {
-  return `scriptable:///run/${encodeURIComponent(Script.name())}?action=done&id=${encodeURIComponent(person.id)}`
-}
-
-function canLogToday(data, person, today) {
-  return today >= 0 && today < DAYS && !(data.done[person.id] || []).includes(today)
 }
 
 function parseDate(s) {
@@ -119,6 +103,58 @@ function statusLine(today) {
   return `Day ${today + 1} of ${DAYS}`
 }
 
+/** The numbers shown under the question. */
+function summarize(data, person, today) {
+  const count = (p) => (data.done[p.id] || []).length
+  const elapsed = Math.max(0, Math.min(DAYS, today + 1))
+  const mine = count(person)
+  const total = data.participants.reduce((sum, p) => sum + count(p), 0)
+  const possible = data.participants.length * elapsed
+  return {
+    mine,
+    streak: currentStreak(data.done[person.id] || [], today),
+    rate: elapsed ? Math.round((mine / elapsed) * 100) : 0,
+    rank: 1 + data.participants.filter((p) => count(p) > mine).length,
+    people: data.participants.length,
+    teamRate: possible ? Math.round((total / possible) * 100) : 0,
+  }
+}
+
+// ---------- answering ----------
+
+/** "No" isn't stored on the server (an unticked day already means no), so remember it on this phone. */
+function skipToken(data, person, today) {
+  return `${person.id}:${data.startDate}:${today}`
+}
+
+function saidNoToday(data, person, today) {
+  return Keychain.contains(SKIP_KEY) && Keychain.get(SKIP_KEY) === skipToken(data, person, today)
+}
+
+async function answerToday(data, person, didWorkout) {
+  const today = todayIndex(data.startDate)
+  if (today < 0 || today >= DAYS) return data
+  const req = new Request(`${BASE_URL}/api/participants/${person.id}/days/${today}`)
+  req.method = "PUT"
+  req.headers = { "Content-Type": "application/json" }
+  req.body = JSON.stringify({ done: didWorkout })
+  req.timeoutInterval = TIMEOUT_SECONDS
+  const updated = await req.loadJSON()
+  if (!isChallenge(updated)) throw new Error((updated && updated.error) || "Could not save the answer")
+  FileManager.local().writeString(cachePath(), JSON.stringify(updated))
+  if (didWorkout) {
+    if (Keychain.contains(SKIP_KEY)) Keychain.remove(SKIP_KEY)
+  } else {
+    Keychain.set(SKIP_KEY, skipToken(updated, person, today))
+  }
+  return updated
+}
+
+/** Opens Scriptable and runs this script to save an answer for one participant. */
+function answerUrl(person, answer) {
+  return `scriptable:///run/${encodeURIComponent(Script.name())}?answer=${answer}&id=${encodeURIComponent(person.id)}`
+}
+
 // ---------- choosing the participant ----------
 
 function findParticipant(data) {
@@ -135,7 +171,7 @@ async function pickParticipant(data) {
   if (data.participants.length === 0) return null
   const alert = new Alert()
   alert.title = "Which one is you?"
-  alert.message = "The widget will show this person's progress."
+  alert.message = "The widget will ask about this person's workouts."
   for (const p of data.participants) alert.addAction(p.name)
   alert.addCancelAction("Cancel")
   const index = await alert.presentSheet()
@@ -155,85 +191,112 @@ function addText(stack, text, font, color, lines = 1) {
   return t
 }
 
-/** 30 dots, 10 per row: filled = workout logged, ringed = today. */
-function addDotGrid(stack, done, today, color, dot, gap = 3) {
+/** A block with centred text. Give `height` for a fixed height; leave it out to fill what's left. */
+function addBlock(stack, label, background, textColor, url, height) {
+  const block = stack.addStack()
+  block.layoutVertically()
+  block.backgroundColor = background
+  block.cornerRadius = 12
+  if (url) block.url = url
+  if (height) block.size = new Size(0, height)
+  block.addSpacer()
+  const row = block.addStack()
+  row.addSpacer()
+  addText(row, label, Font.boldSystemFont(18), textColor)
+  row.addSpacer()
+  block.addSpacer()
+}
+
+/** The question and its ✓ / ✕ buttons, or the challenge status when there is no "today" to answer. */
+function addQuestion(stack, data, person, today, stale, { single = false, height } = {}) {
+  if (today < 0 || today >= DAYS) {
+    addText(stack, data.title, Font.boldSystemFont(15), C.text)
+    stack.addSpacer(8)
+    addBlock(stack, statusLine(today), C.future, C.muted, null, height)
+    return
+  }
+  const done = (data.done[person.id] || []).includes(today)
+  const skipped = !done && saidNoToday(data, person, today)
+  const title = done ? "Workout done today 💪" : skipped ? "No workout today" : "Did you do your workout today?"
+  addText(stack, title, Font.boldSystemFont(15), C.text, single ? 2 : 1)
+  stack.addSpacer(8)
+
+  if (stale) {
+    addBlock(stack, "Offline", C.empty, C.muted, null, height)
+    return
+  }
+  const yes = (parent) =>
+    done
+      ? addBlock(parent, "✓ Yes", new Color(YES), Color.white(), null, height)
+      : addBlock(parent, "✓ Yes", new Color(YES, 0.16), new Color(YES), answerUrl(person, "yes"), height)
+  if (single) {
+    // Small widgets have one tap target (the whole widget), so there is no ✕.
+    yes(stack)
+    return
+  }
+  const buttons = stack.addStack()
+  buttons.layoutHorizontally()
+  buttons.spacing = 10
+  yes(buttons)
+  if (skipped) addBlock(buttons, "✕ No", new Color(NO), Color.white(), null, height)
+  else addBlock(buttons, "✕ No", new Color(NO, 0.14), new Color(NO), answerUrl(person, "no"), height)
+}
+
+function addStat(row, value, label) {
+  const col = row.addStack()
+  col.layoutVertically()
+  addText(col, value, Font.boldSystemFont(17), C.text)
+  addText(col, label, Font.systemFont(10), C.muted)
+}
+
+function addStats(stack, sum) {
+  const row = stack.addStack()
+  row.layoutHorizontally()
+  addStat(row, `${sum.mine}/${DAYS}`, "workouts")
+  row.addSpacer()
+  addStat(row, `🔥 ${sum.streak}`, "day streak")
+  row.addSpacer()
+  addStat(row, `${sum.rate}%`, "of days so far")
+  row.addSpacer()
+  addStat(row, `#${sum.rank}`, `of ${sum.people}`)
+}
+
+/** 30 squares, 10 per row: filled = workout logged, ringed = today. */
+function addDotGrid(stack, done, today, color, width) {
+  const gap = 4
+  const dot = Math.floor((width - 9 * gap) / 10)
   const set = new Set(done)
   const grid = stack.addStack()
   grid.layoutVertically()
   grid.spacing = gap
-  for (let row = 0; row < 3; row++) {
+  for (let r = 0; r < 3; r++) {
     const line = grid.addStack()
     line.layoutHorizontally()
     line.spacing = gap
     for (let col = 0; col < 10; col++) {
-      const i = row * 10 + col
+      const i = r * 10 + col
       const cell = line.addStack()
       cell.size = new Size(dot, dot)
-      cell.cornerRadius = dot / 3
+      cell.cornerRadius = dot / 4
       cell.backgroundColor = set.has(i) ? color : i > today ? C.future : C.empty
       if (i === today) {
-        cell.borderWidth = 1.5
+        cell.borderWidth = 2
         cell.borderColor = C.text
       }
     }
   }
 }
 
-/** Full-width block that fills whatever height is left: the main thing on the widget. */
-function addBigButton(stack, label, background, textColor, url) {
-  const button = stack.addStack()
-  button.layoutVertically()
-  button.backgroundColor = background
-  button.cornerRadius = 12
-  if (url) button.url = url
-  button.addSpacer()
-  const row = button.addStack()
-  row.addSpacer()
-  addText(row, label, Font.boldSystemFont(17), textColor)
-  row.addSpacer()
-  button.addSpacer()
-}
-
-/** `gridWidth` is the width available for the dot grid; leave it out to skip the grid (small widget). */
-function addPersonal(stack, data, person, today, stale, gridWidth) {
-  const done = data.done[person.id] || []
-  const color = new Color(person.color)
-  const streak = currentStreak(done, today)
-
-  const header = stack.addStack()
-  header.centerAlignContent()
-  addText(header, person.name, Font.boldSystemFont(17), C.text)
-  header.addSpacer()
-  addText(header, `${done.length}/${DAYS}`, Font.boldSystemFont(17), color)
-  if (streak > 1) addText(stack, `🔥 ${streak}-day streak`, Font.mediumSystemFont(12), C.muted)
-  stack.addSpacer(8)
-  if (gridWidth) {
-    const gap = 3
-    addDotGrid(stack, done, today, color, Math.floor((gridWidth - 9 * gap) / 10), gap)
-    stack.addSpacer(8)
-  }
-
-  // The big block always fills the rest: a button while today is open, a status otherwise.
-  if (today < 0 || today >= DAYS) {
-    addBigButton(stack, statusLine(today), C.future, C.muted, null)
-  } else if (done.includes(today)) {
-    addBigButton(stack, "✓ Done today", new Color(person.color, 0.15), color, null)
-  } else if (stale) {
-    addBigButton(stack, "Offline", C.empty, C.muted, null)
-  } else {
-    addBigButton(stack, "Log today", color, Color.white(), logUrl(person))
-  }
-}
-
-function addLeaderboard(stack, data, person, today) {
-  const active = today >= 0 && today < DAYS
-  addText(stack, active ? statusLine(today) : data.title, Font.semiboldSystemFont(13), C.muted)
-  stack.addSpacer(6)
-  const showGoal = Boolean(person && person.goal)
+function addLeaderboard(stack, data, person, sum) {
+  const head = stack.addStack()
+  addText(head, "Leaderboard", Font.semiboldSystemFont(12), C.muted)
+  head.addSpacer()
+  addText(head, `Team ${sum.teamRate}%`, Font.semiboldSystemFont(12), C.muted)
+  stack.addSpacer(5)
   const ranked = [...data.participants]
     .map((p) => ({ p, n: (data.done[p.id] || []).length }))
     .sort((a, b) => b.n - a.n)
-  for (const { p, n } of ranked.slice(0, showGoal ? 3 : 4)) {
+  for (const { p, n } of ranked.slice(0, 4)) {
     const row = stack.addStack()
     row.centerAlignContent()
     const dot = row.addStack()
@@ -241,14 +304,11 @@ function addLeaderboard(stack, data, person, today) {
     dot.cornerRadius = 5
     dot.backgroundColor = new Color(p.color)
     row.addSpacer(7)
-    const isMe = person && p.id === person.id
-    addText(row, p.name, isMe ? Font.boldSystemFont(15) : Font.systemFont(15), C.text)
+    addText(row, p.name, p.id === person.id ? Font.boldSystemFont(14) : Font.systemFont(14), C.text)
     row.addSpacer()
-    addText(row, n, Font.semiboldSystemFont(15), C.muted)
-    stack.addSpacer(5)
+    addText(row, n, Font.semiboldSystemFont(14), C.muted)
+    stack.addSpacer(3)
   }
-  stack.addSpacer()
-  if (showGoal) addText(stack, `Goal: ${person.goal}`, Font.systemFont(12), C.muted, 1)
 }
 
 function messageWidget(title, detail) {
@@ -287,47 +347,51 @@ function buildWidget(data, person, stale, family) {
     )
   }
 
+  const sum = summarize(data, person, today)
+  const canAnswer = !stale && today >= 0 && today < DAYS
   const w = new ListWidget()
   w.backgroundColor = C.bg
-  w.setPadding(12, 12, 12, 12)
+  w.setPadding(12, 14, 12, 14)
 
   if (family === "small") {
-    addPersonal(w, data, person, today, stale, null)
-    if (!stale && canLogToday(data, person, today)) w.url = logUrl(person)
+    addQuestion(w, data, person, today, stale, { single: true })
+    w.addSpacer(6)
+    addText(w, `${sum.mine}/${DAYS} · 🔥 ${sum.streak} · #${sum.rank}`, Font.semiboldSystemFont(12), C.muted)
+    if (canAnswer && !(data.done[person.id] || []).includes(today)) w.url = answerUrl(person, "yes")
+  } else if (family === "large") {
+    addQuestion(w, data, person, today, stale, { height: 56 })
+    w.addSpacer(12)
+    addStats(w, sum)
+    w.addSpacer(12)
+    addDotGrid(w, data.done[person.id] || [], today, new Color(person.color), 290)
+    w.addSpacer(12)
+    addLeaderboard(w, data, person, sum)
+    w.addSpacer()
+    if (person.goal) addText(w, `Goal: ${person.goal}`, Font.systemFont(11), C.muted)
   } else {
-    const columns = w.addStack()
-    columns.layoutHorizontally()
-    const left = columns.addStack()
-    left.layoutVertically()
-    left.size = new Size(LEFT_WIDTH, 0)
-    addPersonal(left, data, person, today, stale, LEFT_WIDTH)
-    columns.addSpacer(14)
-    const right = columns.addStack()
-    right.layoutVertically()
-    addLeaderboard(right, data, person, today)
+    addQuestion(w, data, person, today, stale)
+    w.addSpacer(8)
+    addStats(w, sum)
   }
 
-  if (stale) {
-    w.addSpacer(2)
-    addText(w, "Offline — showing last update", Font.systemFont(8), C.muted)
-  }
+  if (stale) addText(w, "Offline — showing last update", Font.systemFont(8), C.muted)
   return w
 }
 
 // ---------- run ----------
 
 let widget
-let loggedFromWidget = false
+let answeredFromWidget = false
 try {
   let { data, stale } = await loadChallenge()
   const query = args.queryParameters || {}
   let person
-  if (query.action === "done") {
-    // Launched from the widget's log button.
+  if (query.answer === "yes" || query.answer === "no") {
+    // Launched from one of the widget's buttons.
     person = data.participants.find((p) => p.id === query.id) || null
     if (person && !stale) {
-      data = await logToday(data, person)
-      loggedFromWidget = true
+      data = await answerToday(data, person, query.answer === "yes")
+      answeredFromWidget = true
     }
   } else {
     person = findParticipant(data)
@@ -343,11 +407,13 @@ widget.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
 
 if (config.runsInWidget) {
   Script.setWidget(widget)
-} else if (loggedFromWidget && typeof App !== "undefined" && typeof App.close === "function") {
-  // Logged from the Home Screen: go straight back there.
+} else if (answeredFromWidget && typeof App !== "undefined" && typeof App.close === "function") {
+  // Answered from the Home Screen: go straight back there.
   App.close()
 } else if (config.widgetFamily === "small") {
   await widget.presentSmall()
+} else if (config.widgetFamily === "large") {
+  await widget.presentLarge()
 } else {
   await widget.presentMedium()
 }

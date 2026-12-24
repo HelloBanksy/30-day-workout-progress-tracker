@@ -60,19 +60,19 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ## iPhone widget
 
 `widget/workout-widget.js` is a Home Screen widget for the free
-[Scriptable](https://scriptable.app) app. It shows one participant's total, streak,
-30-day dot grid and today's status; the medium size adds a leaderboard and
-their goal. Tapping it opens the tracker.
+[Scriptable](https://scriptable.app) app. It asks one participant "Did you do your
+workout today?" with ✓ and ✕ buttons, above their totals: workouts, streak, share of
+days so far and rank. The large size adds the 30-day grid and a leaderboard; the
+small size has a single tap target, which answers ✓.
 
 1. Install Scriptable, create a new script and paste the file in.
 2. Set `BASE_URL` at the top to your tracker's address.
 3. Run it once in the app and pick your name.
 4. Add a Scriptable widget to the Home Screen, edit it, and select the script.
 
-While today isn't logged, the widget's main element is a large "Log today" button
-(on the small size, a tap anywhere logs). iOS only lets a Scriptable widget open
-something when tapped, so this briefly opens Scriptable, logs the workout and returns
-to the Home Screen.
+iOS only lets a Scriptable widget open something when tapped, so answering briefly
+opens Scriptable, saves the answer and returns to the Home Screen. ✓ ticks today in
+the tracker; ✕ unticks it and is remembered on that phone only.
 
 iOS refreshes the widget on its own schedule (roughly every 15 minutes or more).
 
