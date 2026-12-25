@@ -1,184 +1,144 @@
-# How this app was built: from chat to deployment
+# From chat to deployment: a development flow
 
-This is a summary of the single working session, on 24 December 2026, in which the
-30-Day Workout Progress Tracker went from an idea to a deployed app with an iPhone
-widget. Everything was done by chatting with Claude Code in a cloud session; the
-only hands-on steps were creating the GitHub repository, deploying in Coolify, and
-pasting the widget script into Scriptable on the phone.
+A reusable workflow for taking a small web app from an idea to a deployed service by
+chatting with an AI coding agent in a cloud session. It is not tied to any project
+or stack. The hands-on steps are few: create the repository, deploy on your host,
+and install anything that lives on your own devices.
 
 ## At a glance
 
-| Stage | What happened | Result |
+| Stage | You say | You get |
 | --- | --- | --- |
-| 1. Idea | "A simple calendar-like app to monitor 30-day workout progress for N participants, probably in React, with shadcn." | React + TypeScript + Vite + Tailwind + shadcn/ui app |
-| 2. Repository | A new public GitHub repository was created and attached to the session | Code committed and pushed to `main` |
-| 3. Backend | "Add a backend so participants can log from their own devices" | Express + SQLite server with live sync |
-| 4. Deployment prep | "Prepare the project so I can deploy it through Coolify", then "with Docker Compose" | `Dockerfile` and `docker-compose.yml` |
-| 5. Deployment | Deployed in Coolify, first on a temporary address, then on a real domain with HTTPS | Live site |
-| 6. Refinement | Phone layout, renaming, per-person goals | Three small feature commits |
-| 7. iPhone widget | A Scriptable widget, redesigned over several rounds from real-device screenshots | `widget/workout-widget.js` |
+| 1. Idea | One or two sentences: what the app does, who uses it, any stack preference | A working first version, run and checked |
+| 2. Repository | "Save this to a new repository" | Code committed and pushed |
+| 3. Shared data | "Add a backend so people can use it from their own devices" | A server, storage and sync |
+| 4. Deployment prep | "Prepare this for deployment on <your host>" | A container image definition and deployment notes |
+| 5. Deployment | You deploy on the host | A live address |
+| 6. Refinement | Short requests and screenshots from real devices | Small, separate improvements |
+| 7. Companions | "Can this have a widget / shortcut / integration?" | Options first, then the chosen one built |
 
-The session produced 18 commits on `main`, on top of the repository's initial commit.
+## 1. Idea to first version
 
-## 1. From idea to first version
+Start with the goal, not a specification. Name the users, the core action, and any
+technology you care about. Leave the rest to defaults.
 
-The first request named only the goal and the stack. Claude scaffolded a Vite React
-project, added Tailwind and shadcn/ui components, and built:
+- Expect the agent to choose sensible defaults, build, and tell you what it chose.
+- Correct in the next message instead of trying to specify everything up front.
+- Keep the first version self-contained (for example, data stored in the browser)
+  so it can be run and judged immediately.
 
-- a grid with one row per participant and one column per day for 30 days
-- per-person totals and streaks, team completion and a leader card
-- an editable title and start date, with future days locked
+**What to check:** the agent should run the app itself, exercise the main actions,
+and show you a screenshot before calling it working.
 
-Data was kept in the browser's localStorage at this point. Claude ran the app in a
-headless browser, added sample participants, ticked days and checked the result
-before reporting it as working.
+## 2. Save the work early
 
-**Obstacle:** the cloud environment blocked `ui.shadcn.com`, so the shadcn CLI could
-not run. The same component files were fetched from the shadcn GitHub repository
-instead, and `components.json` was set up so the CLI works on a normal machine.
+A cloud session's machine is temporary. Create a repository as soon as the first
+version works, attach it to the session, and have the agent move the project in.
 
-## 2. Saving the work to GitHub
+- Leave out installed packages, build output, and anything secret.
+- From then on, commit and push each finished change straight away.
+- Decide early whether the repository is public; it affects what may be committed.
 
-The session started without a repository. A new public repository was created from
-the Claude app and added to the session. Claude moved the project into its checkout,
-left out `node_modules` and build output, replaced the placeholder README, and pushed
-to `main`. From then on every change was committed and pushed as it was finished.
+## 3. Add shared data when you need it
 
-## 3. Adding the backend
+Move from single-device storage to a server only when more than one person or
+device needs the same data. Ask for the simplest thing that works:
 
-To let each participant log from their own device, the browser storage was replaced
-with a small server:
+- one server process that serves both the API and the web app
+- a single-file database
+- a push channel so open pages refresh when something changes
 
-- **Express** serves both the API and the built web app on one port.
-- **SQLite** (Node's built-in `node:sqlite`) stores one shared challenge in a file.
-- **Server-sent events** tell every open page to refetch when anything changes, so
-  devices stay in sync within about a second.
-- The client applies changes instantly and rolls back if the server rejects them.
+Have the agent state the decisions that come with this, because they shape
+everything later: how many separate spaces or tenants there are, whether there are
+accounts, and what runtime version is required.
 
-Decisions made here, all still true:
+**What to check:** two separate browsers against one server, and a server restart
+to confirm the data survives.
 
-- One deployment holds one shared challenge.
-- There are no accounts; anyone with the link can edit.
-- Node 22.13 or newer is required.
+## 4. Prepare for deployment
 
-Testing used two separate browsers against one server, plus a server restart to
-confirm the data persisted.
+Tell the agent which host or platform you use. Typical output:
 
-## 4. Preparing for Coolify
+- a container image definition that builds the app and runs it as a non-root user
+- a persistent volume for the database, with its path set in the image
+- a health-check endpoint and clean shutdown on stop signals
+- a compose file if the platform prefers one, with ports left to the platform's proxy
+- a README section with the exact steps for your platform
 
-Two rounds:
+**What to check:** the agent should build the image and run it with a volume in
+the session: health, shutdown, and data surviving a container replacement. It
+should say plainly that it has not deployed to your platform.
 
-1. **Dockerfile.** A multi-stage image that builds the web app, then runs the server
-   as a non-root user with the database on a `/data` volume. A `/api/health`
-   endpoint and clean shutdown on `SIGTERM` were added, and frontend-only packages
-   were moved to `devDependencies` so the runtime image installs only Express.
-2. **Docker Compose.** `docker-compose.yml` builds the image and declares the data
-   volume without publishing host ports, which is what Coolify's proxy expects.
-   `docker-compose.local.yml` adds a published port for running locally.
+## 5. Deploy
 
-Claude built the image and ran it with a volume inside the session to check health,
-shutdown and persistence across container replacement. It was not deployed to
-Coolify from the session.
+This step is yours. On most self-hosted and managed platforms it is:
 
-## 5. Deploying
+1. Create a new resource from the repository and branch.
+2. Pick the build method the agent prepared (image definition or compose file).
+3. Attach persistent storage if the compose file doesn't declare it.
+4. Assign a domain and the app's port.
+5. Deploy, then redeploy after later pushes unless auto-deploy is on.
 
-Deployment was done by hand in Coolify:
+Move from a temporary address to a real domain with HTTPS early. Mobile apps,
+widgets and integrations often refuse plain HTTP.
 
-1. New resource from the GitHub repository, branch `main`.
-2. Build pack: Docker Compose, with `docker-compose.yml`.
-3. A domain assigned to the `app` service on port 3000.
-4. Deploy.
+## 6. Refine with real feedback
 
-The app first ran on a temporary plain-HTTP address and was later moved to a real
-domain with HTTPS. Each later push to `main` needed a redeploy in Coolify to go live.
+Once it is live, use it on real devices and send what you see.
 
-## 6. Refining the web app
+- **Screenshots beat descriptions.** A phone screenshot with "this is too small" is
+  enough to drive a redesign.
+- **One request, one change.** Small requests produce small commits that are easy
+  to review and revert.
+- **Say what a field means.** If the agent's interpretation differs from yours
+  ("it's just a description, not a target"), one sentence settles it.
+- **Schema changes need a migration.** Ask whether existing data is preserved, and
+  expect it to be tested against a database from the previous version.
 
-Driven by a screenshot from a real phone and follow-up requests:
+## 7. Add companions
 
-- **Phone layout.** Below the tablet breakpoint the 30-column table is replaced by
-  one card per participant, with a one-tap "Today" button, an expandable month-style
-  calendar, and a "This is me" option that pins your card on top.
-- **Renaming participants.** A rename dialog on both layouts, backed by a new
-  `PATCH /api/participants/:id` route.
-- **Goals.** A free-text goal per participant, purely descriptive and not tied to
-  the 30 days. Existing databases are migrated automatically.
+Widgets, shortcuts, bots and integrations come after the app is deployed, since
+they call its API.
 
-## 7. The iPhone widget
+1. Ask what it would take first. Expect a short comparison of routes with effort
+   and prerequisites, and a recommendation.
+2. Pick the route that reaches your users with the least ceremony.
+3. Iterate from real-device screenshots, as with the app.
 
-A true iOS widget needs a native app, so the chosen route was the free Scriptable
-app, which runs a JavaScript file as a Home Screen widget. The script lives at
-`widget/workout-widget.js` and reads the same `/api/challenge` route as the web app.
+Where the agent cannot run the target (a phone, a proprietary app), it should test
+the logic against a stand-in, show layouts as mock-ups labelled as such, and treat
+your screenshots as the only true visual check.
 
-The widget went through these iterations:
+## When something fails on your side
 
-1. **Read-only summary**: total, streak, dot grid, leaderboard.
-2. **Logging from the widget**: a tap opens Scriptable, logs today, and returns.
-3. **Connection trouble**: the first run on the phone timed out. The server was
-   confirmed healthy from the session, so the script's timeout was raised from 10 to
-   30 seconds with one automatic retry and a clearer error message. It then worked.
-4. **Bigger and simpler**: after a real screenshot showed it was too small, text,
-   dots and the main button were enlarged.
-5. **A daily question**: "Did you do your workout today?" with Yes and No buttons
-   above a row of totals.
-6. **Other participants**: who has logged today and how each is doing overall, in a
-   two-column layout.
-7. **Bigger groups**: with more than four people it shows how many have logged
-   today, the leader, and the people ranked just above and below you.
-8. **iOS styling**: 16-point margins, iOS system colours with dark mode, SF Symbols,
-   and text sizes from the iOS type scale.
+- Have the agent check the live service from the session. If its network blocks
+  your domain, it can ask you to allow that host.
+- A timeout means no answer arrived; a wrong path or bad request fails fast with an
+  error. That distinction rules out whole classes of cause.
+- Compare with a plain browser on the same device and network before changing code.
+- Prefer fixes that also improve the error message, so the next failure explains
+  itself.
 
-Claude could not run Scriptable, so the script was tested against a stand-in for
-Scriptable's functions with a live test server, and layouts were shown as browser
-mock-ups. Real-device screenshots sent back during the session were the only true
-visual check.
+## Working habits that made this smooth
 
-## How the collaboration worked
+- **Short messages.** Let defaults carry the detail; redirect when needed.
+- **Verify before reporting.** Every change is built, linted and exercised before
+  it is described as done. Anything untested is named.
+- **Commit and push as you go.** The temporary machine never holds the only copy.
+- **Ask before publishing something sensitive.** Live addresses, names and keys
+  stay out of a public repository unless you say otherwise; placeholders go in,
+  and the real values are handed over separately.
+- **State limits with the result.** No login, one instance, not live-updating:
+  these belong in the same message as the feature, not discovered later.
 
-- **Short requests, concrete results.** Most messages were one sentence. Claude
-  chose sensible defaults, stated them, and built; corrections came in the next
-  message.
-- **Verify before reporting.** Each change was built, linted and exercised in a
-  headless browser, a real Docker container or the simulated widget environment
-  before it was described as working. What could not be tested was said plainly.
-- **Screenshots as feedback.** Phone screenshots of the live site and the widget
-  drove the mobile layout and most widget redesigns.
-- **Commit and push as you go.** Every finished change went to `main` straight away,
-  so the cloud session's temporary container never held the only copy.
-- **Ask before publishing something sensitive.** The live site's address was kept
-  out of the public repository; the script there carries a placeholder, and the
-  copy with the real address was handed over separately.
+## Checklist
 
-## Known limits
-
-- No login: anyone with the link can add, rename, remove and tick.
-- One challenge per deployment, and one running instance, since the data is a
-  single SQLite file.
-- The widget is not live. iOS refreshes it on its own schedule, and every tap
-  passes through the Scriptable app.
-- A "No" answer in the widget is remembered on that phone only; the tracker just
-  sees the day as unticked.
-- The widget's final styling has not been confirmed on a real phone.
-
-## Commit history
-
-| Commit | Change |
-| --- | --- |
-| `7045be6` | Add 30-day workout progress tracker app |
-| `9b8973f` | Add a server so participants can log from their own devices |
-| `8b5c673` | Add Dockerfile for deploying with Coolify |
-| `3cbc12b` | Add Docker Compose files for Coolify and local runs |
-| `e6fba5a` | Add a phone layout with one-tap logging |
-| `4d83fc9` | Allow renaming participants |
-| `ec2950f` | Add a goal for each participant |
-| `3d9a748` | Add a Scriptable Home Screen widget for iPhone |
-| `daa7758` | Let the Scriptable widget log today's workout |
-| `45625a1` | Make the widget more tolerant of slow connections |
-| `00f21a6` | Redesign the widget around a large Log today button |
-| `29e3c91` | Enlarge the widget's text, dots and button |
-| `995d34f` | Turn the widget into a daily yes/no question with totals |
-| `5b598f1` | Show the other participants in the widget |
-| `93f465b` | Show each other participant's status today and overall progress |
-| `121a45a` | Adapt the widget's others list to bigger groups |
-| `3377c14` | Fit the large widget's content within its height |
-| `455896a` | Restyle the widget to follow iOS conventions |
+- [ ] First version runs and has been exercised by the agent
+- [ ] Repository created, project moved in, ignore rules in place
+- [ ] Backend decisions written down (tenancy, accounts, runtime version)
+- [ ] Image builds and runs with a persistent volume
+- [ ] Deployed on a real domain with HTTPS
+- [ ] Persistent storage confirmed across a redeploy
+- [ ] Tested on real devices; feedback sent as screenshots
+- [ ] No addresses, names or secrets committed to a public repository
+- [ ] Known limits listed in the README
